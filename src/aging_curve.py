@@ -24,6 +24,7 @@ Usage:
 import argparse
 import logging
 from pathlib import Path
+from typing import Optional
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -33,7 +34,8 @@ from sqlalchemy import create_engine, text
 logging.basicConfig(level=logging.INFO, format="%(asctime)s  %(levelname)s  %(message)s")
 log = logging.getLogger(__name__)
 
-# Stats to build curves for
+# Stats to build delta curves for — covers scoring, playmaking, rebounding,
+# defense, and composite value metrics. Per-75 stats allow cross-era comparison.
 CURVE_STATS = [
     "pts_per75",
     "ast_per75",
@@ -61,8 +63,8 @@ MIN_SAMPLE = 20
 def load_seasons(db_path: str) -> pd.DataFrame:
     """
     Load season stats joined to player size bucket.
-    Applies per-75 normalization if raw stats are present but per75 columns
-    are null (i.e., transformation hasn't been run yet).
+    Falls back to approximate per-75 normalization if ingest.py hasn't
+    populated the per75 columns yet.
     """
     engine = create_engine(f"sqlite:///{db_path}")
 
@@ -119,7 +121,7 @@ def load_seasons(db_path: str) -> pd.DataFrame:
     return df
 
 
-def compute_per75(df: pd.DataFrame, pace_path: str | None = None) -> pd.DataFrame:
+def compute_per75(df: pd.DataFrame, pace_path: Optional[str] = None) -> pd.DataFrame:
     """
     Properly normalize counting stats to per-75 possessions using
     league-average pace by season.
@@ -145,13 +147,14 @@ def compute_per75(df: pd.DataFrame, pace_path: str | None = None) -> pd.DataFram
 
 def compute_deltas(df: pd.DataFrame) -> pd.DataFrame:
     """
-    Core delta method calculation.
+    Core delta method: for each player, compute the per-stat change from
+    age N to age N+1. Only uses truly consecutive seasons (no gaps) to
+    avoid confounding aging with injury or absence effects.
 
-    For each player, sort by season and compute the change in each stat
-    from age N to age N+1. The delta is attributed to age N (i.e., the change
-    that happens when you go from being N to N+1).
-
-    Returns a DataFrame of deltas with one row per consecutive season pair.
+    Why delta method instead of cross-sectional averages?
+    Survivorship bias: older ages only include players durable enough to
+    still be playing, which inflates those age buckets. The delta method
+    measures change within each player, so selection effects cancel out.
     """
     df = df.sort_values(["player_id", "season"])
 
@@ -204,10 +207,12 @@ def compute_deltas(df: pd.DataFrame) -> pd.DataFrame:
 
 def build_aging_curves(deltas: pd.DataFrame) -> pd.DataFrame:
     """
-    Aggregate deltas by age and size bucket to produce the aging curve.
+    Aggregate per-player deltas into an empirical curve: one row per
+    (age, size_bucket) with mean delta and sample size per stat.
 
-    Returns a DataFrame with one row per (age, size_bucket) combination,
-    with mean delta and sample size for each stat.
+    Stratified by Guard / Wing / Big because size groups age differently —
+    guards maintain quickness longer, bigs lose mobility faster.
+    MIN_SAMPLE = 20 drops age buckets too sparse to be reliable.
     """
     age_range = range(MIN_AGE, MAX_AGE)
     records   = []

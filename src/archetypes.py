@@ -40,7 +40,10 @@ log = logging.getLogger(__name__)
 MIN_GAMES = 200
 
 # ---------------------------------------------------------------------------
-# Manual overrides — if any of these players appear in top 5, use this name
+# Manual overrides
+# If any of the trigger players appear in a cluster's top 5, use this label.
+# This ensures historically iconic groupings get meaningful names rather than
+# relying entirely on centroid math, which can produce ambiguous descriptions.
 # ---------------------------------------------------------------------------
 MANUAL_OVERRIDES = [
     ({"Michael Jordan", "Kobe Bryant", "Dwyane Wade", "Clyde Drexler"},
@@ -193,9 +196,14 @@ def name_from_centroid(c: dict):
 # ---------------------------------------------------------------------------
 def prepare_modern_features(df: pd.DataFrame):
     """
-    Style-only features. No BPM anywhere.
-    Key addition: playmaker_score = (ast * 2.5) - pts
-    This cleanly separates scorers from playmakers regardless of volume.
+    Style-only features — NO BPM. BPM collapses HOW a player plays into
+    a single number, which destroys stylistic signal. Two players can have
+    the same BPM through completely different means (scorer vs playmaker).
+
+    playmaker_score = (ast * 2.5) - pts separates scorers from facilitators
+    without needing position labels. Magic: (12*2.5)-19 = +11 (playmaker),
+    Jordan: (5*2.5)-30 = -17.5 (scorer). The 2.5 weight reflects that each
+    assist generates approximately one made shot (more value than 1 point).
     """
     d = df.copy()
 
@@ -271,6 +279,9 @@ def prepare_pre74_features(df: pd.DataFrame):
 
 # ---------------------------------------------------------------------------
 # Silhouette k selection
+# Tests a range of k values and picks the one with the best silhouette score.
+# Silhouette measures how similar a point is to its own cluster vs. other
+# clusters — higher = tighter, more distinct clusters.
 # ---------------------------------------------------------------------------
 def find_best_k(X: np.ndarray, k_range: range, random_state: int = 42):
     scores = {}
