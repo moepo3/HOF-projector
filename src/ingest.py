@@ -19,19 +19,20 @@ Usage:
 import logging
 import sys
 from pathlib import Path
-
 import pandas as pd
 import numpy as np
 from sqlalchemy import create_engine, text
 
 sys.path.insert(0, "src")
 from schema import init_db
+from hof_players import get_hof_player_ids, get_hof_player_names
 
 # ---------------------------------------------------------------------------
 # Config
 # ---------------------------------------------------------------------------
-DB_PATH = "data/hof.db"
-RAW_DIR = Path("data/raw")
+DB_PATH        = "data/hof.db"
+RAW_DIR        = Path("data/raw")
+CURRENT_SEASON = 2025
 
 logging.basicConfig(
     level=logging.INFO,
@@ -84,21 +85,17 @@ def ingest_players(engine):
     if df.empty:
         return
 
-    log.info(f"Columns: {list(df.columns)}")
-
     # Standardize column names — lowercase and strip whitespace
     df.columns = [c.lower().strip() for c in df.columns]
 
     # Actual columns: player, player_id, pos, ht_in_in, wt, birth_date, colleges, from, to, debut, hof
     rename = {
-        "player":     "name",
-        "player_id":  "player_id",
-        "hof":        "hof_inducted",
-        "ht_in_in":   "height_inches",
-        "wt":         "weight_lbs",
-        "from":       "from_year",
-        "to":         "to_year",
-        "birth_date": "birth_date",
+        "player":   "name",
+        "hof":      "hof_inducted",
+        "ht_in_in": "height_inches",
+        "wt":       "weight_lbs",
+        "from":     "from_year",
+        "to":       "to_year",
     }
     df = df.rename(columns={k: v for k, v in rename.items() if k in df.columns})
 
@@ -115,7 +112,6 @@ def ingest_players(engine):
 
     # HOF flag — use players-only list, excludes coaches/contributors/referees
     # The Kaggle dataset flags all HOF inductees regardless of category
-    from hof_players import get_hof_player_ids, get_hof_player_names
     hof_ids   = get_hof_player_ids()
     hof_names = get_hof_player_names()
     df["hof_inducted"] = (
@@ -124,10 +120,9 @@ def ingest_players(engine):
     )
 
     # Active / retired
-    current_season   = 2025
     to_year_series   = pd.to_numeric(df.get("to_year", pd.Series(dtype=float)), errors="coerce")
-    df["retired"]      = to_year_series < current_season
-    df["hof_eligible"] = df["retired"] & (to_year_series <= 2019)
+    df["retired"]      = to_year_series < CURRENT_SEASON
+    df["hof_eligible"] = df["retired"] & (to_year_series <= CURRENT_SEASON - 5)
 
     # BBref URL
     df["bbref_url"] = df["player_id"].apply(
@@ -177,63 +172,33 @@ def ingest_seasons(engine):
 
     log.info(f"Merged seasons shape: {merged.shape}")
 
-    # Rename to match schema
+    # Rename to match schema — only non-identity mappings
     rename = {
-        "tm":       "team",
-        "lg":       "lg",
-        "g":        "g",
-        "gs":       "gs",
-        "mp_per_game": "mp",
-        "mp":       "mp",
-        "pts_per_game": "pts",
-        "pts":      "pts",
-        "ast_per_game": "ast",
-        "ast":      "ast",
-        "trb_per_game": "trb",
-        "trb":      "trb",
-        "orb_per_game": "orb",
-        "orb":      "orb",
-        "drb_per_game": "drb",
-        "drb":      "drb",
-        "stl_per_game": "stl",
-        "stl":      "stl",
-        "blk_per_game": "blk",
-        "blk":      "blk",
-        "tov_per_game": "tov",
-        "tov":      "tov",
-        "pf_per_game":  "pf",
-        "pf":       "pf",
-        "fg_per_game":  "fg",
-        "fg":       "fg",
-        "fga_per_game": "fga",
-        "fga":      "fga",
-        "fg_percent":   "fg_pct",
-        "fg_pct":       "fg_pct",
-        "x3p_per_game": "fg3",
-        "x3p":      "fg3",
+        "tm":            "team",
+        "mp_per_game":   "mp",
+        "pts_per_game":  "pts",
+        "ast_per_game":  "ast",
+        "trb_per_game":  "trb",
+        "orb_per_game":  "orb",
+        "drb_per_game":  "drb",
+        "stl_per_game":  "stl",
+        "blk_per_game":  "blk",
+        "tov_per_game":  "tov",
+        "pf_per_game":   "pf",
+        "fg_per_game":   "fg",
+        "fga_per_game":  "fga",
+        "fg_percent":    "fg_pct",
+        "x3p_per_game":  "fg3",
+        "x3p":           "fg3",
         "x3pa_per_game": "fg3a",
-        "x3pa":     "fg3a",
-        "x3p_percent":  "fg3_pct",
-        "x3p_pct":      "fg3_pct",
-        "ft_per_game":  "ft",
-        "ft":       "ft",
-        "fta_per_game": "fta",
-        "fta":      "fta",
-        "ft_percent":   "ft_pct",
-        "ft_pct":       "ft_pct",
-        "per":      "per",
-        "ts_percent":   "ts_pct",
-        "ts_pct":       "ts_pct",
-        "usg_percent":  "usg_pct",
-        "usg_pct":      "usg_pct",
-        "ows":      "ows",
-        "dws":      "dws",
-        "ws":       "ws",
-        "ws_48":    "ws_per_48",
-        "obpm":     "obpm",
-        "dbpm":     "dbpm",
-        "bpm":      "bpm",
-        "vorp":     "vorp",
+        "x3pa":          "fg3a",
+        "x3p_percent":   "fg3_pct",
+        "ft_per_game":   "ft",
+        "fta_per_game":  "fta",
+        "ft_percent":    "ft_pct",
+        "ts_percent":    "ts_pct",
+        "usg_percent":   "usg_pct",
+        "ws_48":         "ws_per_48",
     }
     merged = merged.rename(columns={k: v for k, v in rename.items() if k in merged.columns})
 
@@ -281,7 +246,6 @@ def ingest_awards(engine):
     eost = read_csv("End of Season Teams.csv")
     if not eost.empty:
         eost.columns = [c.lower().strip() for c in eost.columns]
-        log.info(f"End of Season Teams columns: {list(eost.columns)}")
 
         team_map = {
             "all-nba":            {"1st": "All_NBA_1", "2nd": "All_NBA_2", "3rd": "All_NBA_3"},
@@ -311,7 +275,6 @@ def ingest_awards(engine):
     award_shares = read_csv("Player Award Shares.csv")
     if not award_shares.empty:
         award_shares.columns = [c.lower().strip() for c in award_shares.columns]
-        log.info(f"Award Shares columns: {list(award_shares.columns)}")
 
         award_map = {
             "nba mvp":    "MVP",
