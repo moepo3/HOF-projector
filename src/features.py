@@ -27,33 +27,21 @@ import pandas as pd
 from sqlalchemy import create_engine, text
 
 sys.path.insert(0, "src")
-from constants import NBA_CHAMPIONS, FINALS_MVP
+from constants import NBA_CHAMPIONS, FINALS_MVP, AWARD_WEIGHTS
 
 DB_PATH = "data/hof.db"
 Path("data/processed").mkdir(parents=True, exist_ok=True)
+
+# Fallback minutes-per-game estimate for seasons where mp_per_game isn't tracked.
+# League average across the modern era is ~24 min/game per player-season;
+# 30 approximates a starter's share, which is the relevant population here.
+AVG_MINUTES_PER_GAME = 30
 
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s  %(levelname)s  %(message)s",
 )
 log = logging.getLogger(__name__)
-
-# Award weights used to build a single composite accolade score per player.
-# Weights reflect approximate HOF relevance — MVP and Finals MVP are most
-# predictive; All-Star is common enough to need lower weight.
-AWARD_WEIGHTS = {
-    "MVP":          10.0,
-    "Finals_MVP":    7.0,
-    "DPOY":          5.0,
-    "Scoring_Champ": 3.0,
-    "ROY":           2.0,
-    "All_NBA_1":     5.0,
-    "All_NBA_2":     3.0,
-    "All_NBA_3":     1.5,
-    "All_Defense_1": 3.0,
-    "All_Defense_2": 1.5,
-    "All_Star":      1.0,
-}
 
 
 # ---------------------------------------------------------------------------
@@ -366,7 +354,7 @@ def build_features(db_path: str = DB_PATH) -> pd.DataFrame:
             "seasons_played":     len(ps),
             "games_played":       ps["g"].sum(),
             # career_minutes discounts end-of-career bench stints better than games_played
-            "career_minutes":     (ps["g"] * ps["mp_per_game"]).sum() if "mp_per_game" in ps.columns else ps["g"].sum() * 30,
+            "career_minutes":     (ps["g"] * ps["mp_per_game"]).sum() if "mp_per_game" in ps.columns else ps["g"].sum() * AVG_MINUTES_PER_GAME,
             "award_score":        award_score,
             "championship_score": champ_score,
             "rings":              rings,

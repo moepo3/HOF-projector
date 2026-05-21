@@ -27,17 +27,24 @@ import sqlite3
 import sys
 from pathlib import Path
 
+import warnings
+
 import numpy as np
 import pandas as pd
-from sklearn.ensemble import GradientBoostingClassifier, RandomForestClassifier
-from sklearn.linear_model import LogisticRegression
 from sklearn.calibration import CalibratedClassifierCV
+from sklearn.ensemble import GradientBoostingClassifier, RandomForestClassifier
+from sklearn.exceptions import ConvergenceWarning, UndefinedMetricWarning
+from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import roc_auc_score
 from sklearn.model_selection import StratifiedKFold, cross_val_score
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
-import warnings
-warnings.filterwarnings("ignore")
+
+# Suppress known benign sklearn warnings: LogisticRegression may not converge
+# in the allotted iterations on small HOF datasets, and some CV folds produce
+# undefined metrics when a fold has no positive class examples.
+warnings.filterwarnings("ignore", category=ConvergenceWarning)
+warnings.filterwarnings("ignore", category=UndefinedMetricWarning)
 
 sys.path.insert(0, "src")
 from hof_players import get_hof_player_ids, get_hof_player_names, get_international_players
@@ -66,6 +73,17 @@ HOF_THRESHOLD = 100.0
 
 # Floor — composite below this AND backend < 10 caps display probability at 5%
 HOF_FLOOR     = 12.0
+
+CURRENT_SEASON        = 2025
+HOF_ELIGIBILITY_YEARS = 5   # players must be retired for 5 seasons before HOF ballot
+
+# Fallback per-season VORP decline when the aging curve has no data for a given age.
+# -0.3 is roughly the median annual decline for players in their early 30s.
+DEFAULT_VORP_DELTA = -0.3
+
+# Empirical approximation: 1 VORP ≈ 2 Win Shares per season across the modern era.
+# Used in career projection where WS data is unavailable for future seasons.
+WS_PER_VORP = 2.0
 
 
 # ---------------------------------------------------------------------------
@@ -173,11 +191,10 @@ def project_career(player_row: pd.Series, aging_curves: pd.DataFrame,
         age_curve  = curve[curve["age"] == age]
         if age_curve.empty:
             continue
-        delta_vorp   = float(age_curve["mean_delta_vorp"].values[0]) if "mean_delta_vorp" in age_curve.columns else -0.3
-        delta_ws     = float(age_curve["mean_delta_ws_per_48"].values[0]) * 48 if "mean_delta_ws_per_48" in age_curve.columns else -0.2
+        delta_vorp   = float(age_curve["mean_delta_vorp"].values[0]) if "mean_delta_vorp" in age_curve.columns else DEFAULT_VORP_DELTA
         current_vorp = max(current_vorp + delta_vorp, 0)
         proj_vorp   += current_vorp
-        proj_ws     += max(current_vorp * 2, 0)
+        proj_ws     += max(current_vorp * WS_PER_VORP, 0)
         proj_seasons += 1
 
     # Rough All-Star projection: ~1 per season for above-average players
@@ -639,9 +656,6 @@ def run():
     log.info(top50.to_string(index=False))
 
     # Top snubs — eligible means retired AND last season was 5+ years ago
-    CURRENT_SEASON        = 2025
-    HOF_ELIGIBILITY_YEARS = 5
-
     if "to_year" in all_df.columns:
         eligible_mask = (
             (all_df["retired"] == 1) &

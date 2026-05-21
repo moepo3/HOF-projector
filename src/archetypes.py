@@ -116,6 +116,11 @@ def name_from_centroid(c: dict):
     fg3a = c.get("fg3a_adj",         0)
     pms  = c.get("playmaker_score",  0)   # (ast*2.5) - pts
 
+    # All values are z-scores from StandardScaler (mean=0, std=1 across all players).
+    # 0 = exactly league average; +1 = one std dev above average; -1 = one std dev below.
+    # Thresholds were chosen by inspecting the centroid distributions across 16-22 clusters
+    # and verifying the named archetypes matched known player groupings.
+
     # Playmaking big
     if trb > 0.8 and ast > 0.8 and pms > 0.0:
         return "Playmaking Big"

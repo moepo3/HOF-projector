@@ -2,8 +2,25 @@
 constants.py
 
 Shared reference data used across multiple pipeline scripts.
-Centralizing here avoids duplication between features.py and classifier.py.
+Centralizing here avoids duplication between features.py, ingest.py, and classifier.py.
 """
+
+# Accolade weights — reflect approximate HOF relevance.
+# MVP and Finals MVP are the most predictive single-season signals;
+# All-Star is common enough to need lower weight.
+AWARD_WEIGHTS = {
+    "MVP":          10.0,
+    "Finals_MVP":    7.0,
+    "DPOY":          5.0,
+    "Scoring_Champ": 3.0,
+    "ROY":           2.0,
+    "All_NBA_1":     5.0,
+    "All_NBA_2":     3.0,
+    "All_NBA_3":     1.5,
+    "All_Defense_1": 3.0,
+    "All_Defense_2": 1.5,
+    "All_Star":      1.0,
+}
 
 # Every NBA champion by season — maps season year to team abbreviation.
 # Used to compute championship scores (features.py) and ring quality (classifier.py).

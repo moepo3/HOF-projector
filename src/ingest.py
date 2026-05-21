@@ -26,6 +26,7 @@ from sqlalchemy import create_engine, text
 sys.path.insert(0, "src")
 from schema import init_db
 from hof_players import get_hof_player_ids, get_hof_player_names
+from constants import AWARD_WEIGHTS
 
 # ---------------------------------------------------------------------------
 # Config
@@ -39,20 +40,6 @@ logging.basicConfig(
     format="%(asctime)s  %(levelname)s  %(message)s",
 )
 log = logging.getLogger(__name__)
-
-AWARD_WEIGHTS = {
-    "MVP":          10.0,
-    "Finals_MVP":    7.0,
-    "DPOY":          5.0,
-    "Scoring_Champ": 3.0,
-    "ROY":           2.0,
-    "All_NBA_1":     5.0,
-    "All_NBA_2":     3.0,
-    "All_NBA_3":     1.5,
-    "All_Defense_1": 3.0,
-    "All_Defense_2": 1.5,
-    "All_Star":      1.0,
-}
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -233,43 +220,49 @@ def ingest_awards(engine):
         allstar.columns = [c.lower().strip() for c in allstar.columns]
         id_col   = "player_id" if "player_id" in allstar.columns else "player"
         seas_col = "season"    if "season"    in allstar.columns else "year"
-        for _, row in allstar.iterrows():
-            records.append({
-                "player_id":    row.get(id_col),
-                "season":       row.get(seas_col),
-                "award":        "All_Star",
-                "award_weight": AWARD_WEIGHTS["All_Star"],
-            })
-        log.info(f"All-Star records: {len(allstar)}")
+        allstar_records = (
+            allstar[[id_col, seas_col]]
+            .rename(columns={id_col: "player_id", seas_col: "season"})
+            .assign(award="All_Star", award_weight=AWARD_WEIGHTS["All_Star"])
+            .to_dict("records")
+        )
+        records.extend(allstar_records)
+        log.info(f"All-Star records: {len(allstar_records)}")
 
     # End of Season Teams (All-NBA, All-Defense)
     eost = read_csv("End of Season Teams.csv")
     if not eost.empty:
         eost.columns = [c.lower().strip() for c in eost.columns]
 
-        team_map = {
-            "all-nba":            {"1st": "All_NBA_1", "2nd": "All_NBA_2", "3rd": "All_NBA_3"},
-            "all-defensive":      {"1st": "All_Defense_1", "2nd": "All_Defense_2"},
-            "all-defense":        {"1st": "All_Defense_1", "2nd": "All_Defense_2"},
-        }
-
         id_col   = "player_id" if "player_id" in eost.columns else "player"
         seas_col = "season"
+        num_col  = "number_tm" if "number_tm" in eost.columns else "number"
 
-        for _, row in eost.iterrows():
-            team_type = str(row.get("type", "")).lower()
-            number    = str(row.get("number_tm", row.get("number", ""))).lower()
+        # Map each row to an award label via string matching on type + number columns.
+        # Using apply (not iterrows) — one pass over the DataFrame, no Python loop per row.
+        def map_eost_award(row):
+            t = str(row.get("type", "")).lower()
+            n = str(row.get(num_col, "")).lower()
+            if "all-nba" in t:
+                if "1st" in n: return "All_NBA_1"
+                if "2nd" in n: return "All_NBA_2"
+                if "3rd" in n: return "All_NBA_3"
+            elif "all-def" in t:
+                if "1st" in n: return "All_Defense_1"
+                if "2nd" in n: return "All_Defense_2"
+            return None
 
-            for team_key, number_map in team_map.items():
-                if team_key in team_type:
-                    for num_key, award_label in number_map.items():
-                        if num_key in number:
-                            records.append({
-                                "player_id":    row.get(id_col),
-                                "season":       row.get(seas_col),
-                                "award":        award_label,
-                                "award_weight": AWARD_WEIGHTS[award_label],
-                            })
+        eost["_award"] = eost.apply(map_eost_award, axis=1)
+        eost = eost[eost["_award"].notna()].copy()
+        eost["_weight"] = eost["_award"].map(AWARD_WEIGHTS)
+        eost_records = (
+            eost[[id_col, seas_col, "_award", "_weight"]]
+            .rename(columns={id_col: "player_id", seas_col: "season",
+                             "_award": "award", "_weight": "award_weight"})
+            .to_dict("records")
+        )
+        records.extend(eost_records)
+        log.info(f"End-of-season team records: {len(eost_records)}")
 
     # Player Award Shares — captures MVP, DPOY, ROY winners
     award_shares = read_csv("Player Award Shares.csv")
@@ -283,32 +276,36 @@ def ingest_awards(engine):
             "finals mvp": "Finals_MVP",
         }
 
-        id_col   = "player_id" if "player_id" in award_shares.columns else "player"
-        seas_col = "season"
+        id_col    = "player_id" if "player_id" in award_shares.columns else "player"
+        seas_col  = "season"
         award_col = "award" if "award" in award_shares.columns else "award_id"
 
-        # Only keep winners (first place / winner flag)
-        winner_col = None
-        for col in ["winner", "first", "won"]:
-            if col in award_shares.columns:
-                winner_col = col
-                break
+        # Filter to winners only before any further processing
+        winner_col = next((c for c in ["winner", "first", "won"]
+                           if c in award_shares.columns), None)
+        if winner_col:
+            award_shares = award_shares[award_shares[winner_col].astype(bool)]
 
-        for _, row in award_shares.iterrows():
-            # Skip non-winners if we have a winner column
-            if winner_col and not row.get(winner_col):
-                continue
-
-            raw_award = str(row.get(award_col, "")).lower()
+        # Map raw award name to standardized label — apply is O(n), not O(n*m)
+        def map_award_label(raw):
+            raw = str(raw).lower()
             for key, label in award_map.items():
-                if key in raw_award:
-                    records.append({
-                        "player_id":    row.get(id_col),
-                        "season":       row.get(seas_col),
-                        "award":        label,
-                        "award_weight": AWARD_WEIGHTS[label],
-                    })
-                    break
+                if key in raw:
+                    return label
+            return None
+
+        award_shares = award_shares.copy()
+        award_shares["_label"] = award_shares[award_col].apply(map_award_label)
+        award_shares = award_shares[award_shares["_label"].notna()]
+        award_shares["_weight"] = award_shares["_label"].map(AWARD_WEIGHTS)
+        as_records = (
+            award_shares[[id_col, seas_col, "_label", "_weight"]]
+            .rename(columns={id_col: "player_id", seas_col: "season",
+                             "_label": "award", "_weight": "award_weight"})
+            .to_dict("records")
+        )
+        records.extend(as_records)
+        log.info(f"Award share records: {len(as_records)}")
 
     if records:
         awards_df = pd.DataFrame(records).dropna(subset=["player_id"])
