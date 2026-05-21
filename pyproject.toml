@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hof-projector"
+version = "0.1.0"
+description = "NBA Hall of Fame probability projector"
+requires-python = ">=3.10"
+dependencies = [
+    "pandas",
+    "numpy",
+    "sqlalchemy",
+    "scikit-learn",
+    "scipy",
+]
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+py-modules = [
+    "aging_curve", "archetypes", "classifier", "constants",
+    "features", "hof_players", "ingest", "player_index",
+    "schema", "scraper",
+]
+
+[project.scripts]
+hof-ingest    = "ingest:run"
+hof-features  = "features:build_features"
+hof-classify  = "classifier:run"
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]

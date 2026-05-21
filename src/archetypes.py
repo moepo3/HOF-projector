@@ -19,7 +19,6 @@ Usage:
 """
 
 import logging
-import sys
 from pathlib import Path
 
 import numpy as np
@@ -28,7 +27,6 @@ from sklearn.cluster import KMeans
 from sklearn.metrics import silhouette_score
 from sklearn.preprocessing import StandardScaler
 
-sys.path.insert(0, "src")
 Path("data/processed").mkdir(parents=True, exist_ok=True)
 
 logging.basicConfig(

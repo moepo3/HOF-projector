@@ -17,13 +17,11 @@ Usage:
 """
 
 import logging
-import sys
 from pathlib import Path
 import pandas as pd
 import numpy as np
 from sqlalchemy import create_engine, text
 
-sys.path.insert(0, "src")
 from schema import init_db
 from hof_players import get_hof_player_ids, get_hof_player_names
 from constants import AWARD_WEIGHTS
@@ -324,13 +322,8 @@ def ingest_pace(engine):
         return
 
     df.columns = [c.lower().strip() for c in df.columns]
-    log.info(f"Team Summaries columns: {list(df.columns)}")
 
-    pace_col = None
-    for col in ["pace", "pace_factor"]:
-        if col in df.columns:
-            pace_col = col
-            break
+    pace_col = next((c for c in ["pace", "pace_factor"] if c in df.columns), None)
 
     if not pace_col:
         log.warning("No pace column found in Team Summaries")

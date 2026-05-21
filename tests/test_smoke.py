@@ -9,12 +9,9 @@ without requiring the full database to be populated. Run with:
     pytest tests/
 """
 
-import sys
 import numpy as np
 import pandas as pd
 import pytest
-
-sys.path.insert(0, "src")
 
 from constants import AWARD_WEIGHTS, NBA_CHAMPIONS, FINALS_OPPONENTS, FINALS_MVP
 from features import (

@@ -19,14 +19,12 @@ Usage:
 """
 
 import logging
-import sys
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 from sqlalchemy import create_engine, text
 
-sys.path.insert(0, "src")
 from constants import NBA_CHAMPIONS, FINALS_MVP, AWARD_WEIGHTS
 
 DB_PATH = "data/hof.db"

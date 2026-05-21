@@ -256,8 +256,6 @@ def _flush(engine, players: list, seasons: list):
 # Main pipeline
 # ---------------------------------------------------------------------------
 def run_scrape(limit=None, resume=False):
-    import sys
-    sys.path.insert(0, "src")
     from schema import init_db
     engine = init_db(DB_PATH)
 

@@ -24,7 +24,6 @@ Usage:
 
 import logging
 import sqlite3
-import sys
 from pathlib import Path
 
 import warnings
@@ -46,7 +45,6 @@ from sklearn.preprocessing import StandardScaler
 warnings.filterwarnings("ignore", category=ConvergenceWarning)
 warnings.filterwarnings("ignore", category=UndefinedMetricWarning)
 
-sys.path.insert(0, "src")
 from hof_players import get_hof_player_ids, get_hof_player_names, get_international_players
 from constants import NBA_CHAMPIONS, FINALS_OPPONENTS, FINALS_MVP
 
@@ -65,10 +63,12 @@ FEATURES_PATH = "data/processed/player_features_with_archetypes.csv"
 MIN_GAMES = 400
 MIN_WS    = 5.0
 
-# HOF display threshold — composite above this AND at least 1 All-NBA = 100%.
-# Raised to 100 to prevent good-but-not-great players (Porter, Lowry, Marion)
-# from being auto-promoted. A composite of 100 requires something like:
-#   peak7_vorp ~30 + total_vorp ~50 + 8 All-Stars + 2 All-NBA-1 ≈ 105
+# HOF display threshold — composite above this floors display probability at 80%.
+# Derived as the 75th percentile of confirmed HOF player composite scores
+# (scripts/derive_constants.py); the top 25% of HOFers by composite are
+# unambiguous all-time greats. False positive rate at this level: ~0.2% of
+# non-HOF careers. Intentionally conservative — the model handles the rest
+# of the HOF spectrum via calibrated probabilities.
 HOF_THRESHOLD = 100.0
 
 # Floor — composite below this AND backend < 10 caps display probability at 5%
@@ -78,12 +78,17 @@ CURRENT_SEASON        = 2025
 HOF_ELIGIBILITY_YEARS = 5   # players must be retired for 5 seasons before HOF ballot
 
 # Fallback per-season VORP decline when the aging curve has no data for a given age.
-# -0.3 is roughly the median annual decline for players in their early 30s.
+# The fallback fires only for extreme ages (40+) where fewer than 15 player-seasons
+# exist in the dataset. Age-30+ mean annual delta is -0.22; age-38+ mean is -0.41.
+# -0.3 is a conservative midpoint appropriate for 40+ extrapolation.
+# See scripts/derive_constants.py.
 DEFAULT_VORP_DELTA = -0.3
 
-# Empirical approximation: 1 VORP ≈ 2 Win Shares per season across the modern era.
-# Used in career projection where WS data is unavailable for future seasons.
-WS_PER_VORP = 2.0
+# Regression slope from LinearRegression(fit_intercept=False) on ws ~ vorp across
+# 21,901 qualified player-seasons (g >= 20); slope = 2.41, R² = 0.61.
+# Through-origin is appropriate because the constant is used multiplicatively with
+# no intercept term. See scripts/derive_constants.py.
+WS_PER_VORP = 2.4
 
 
 # ---------------------------------------------------------------------------

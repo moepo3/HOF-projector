@@ -1,0 +1,4 @@
+[console_scripts]
+hof-classify = classifier:run
+hof-features = features:build_features
+hof-ingest = ingest:run
