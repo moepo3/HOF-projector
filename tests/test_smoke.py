@@ -186,3 +186,23 @@ def test_era_variable_is_capped_for_active_players():
     cap = classifier.era_cap(f)
     assert 2005 < cap < 2020
     assert classifier.add_era(f[f["active"] == 1], cap)["era"].eq(cap).mean() > 0.99
+
+
+def test_hof_score_scale():
+    """0 = empty career, 100 = coin flip, and the points add up to the score."""
+    import classifier
+    rng = np.random.default_rng(0)
+    X = pd.DataFrame(rng.exponential(1.0, (400, len(classifier.FEATURES))), columns=classifier.FEATURES)
+    y = (X.sum(axis=1) + rng.normal(0, 1, 400) > 9).astype(int)
+    m = classifier.make_model().fit(X, y)
+    pts = classifier.hof_score_points(m, X)
+    assert pts["hof_score"].values == pytest.approx(pts.drop(columns="hof_score").sum(axis=1).values)
+    zero = pd.DataFrame(np.zeros((1, len(classifier.FEATURES))), columns=classifier.FEATURES)
+    assert classifier.hof_score_points(m, zero)["hof_score"].iloc[0] == 0
+    # score maps exactly to probability: P = sigmoid(unit * (score/100 - 1)),
+    # with -unit the log-odds of an empty career; so 100 is exactly 50%
+    p0 = m.predict_proba(zero)[0, 1]
+    unit = -np.log(p0 / (1 - p0))
+    p = m.predict_proba(X[classifier.FEATURES])[:, 1]
+    implied = 1 / (1 + np.exp(-unit * (pts["hof_score"].values / 100 - 1)))
+    assert np.allclose(p, implied)

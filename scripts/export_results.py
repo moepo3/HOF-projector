@@ -31,10 +31,11 @@ def main():
     r.head(250).round(3).to_csv(OUT / "alltime_ranking_top250.csv", index=False)
 
     p = pd.read_csv(PROCESSED_DIR / "hof_predictions.csv")
-    cols = ["player_id", "name", "alltime_rank", "hof_prob", "hof_prob_oof", "hof_prob_basis",
+    pts = [c for c in p.columns if c.startswith("pts_")]
+    cols = ["player_id", "name", "alltime_rank", "hof_score", "hof_prob", "hof_prob_oof", "hof_prob_basis",
             "hof_inducted", "nba_merit_hof", "non_nba_merit_reason", "first_season", "last_season",
-            "games", "career_value", "all_star", "all_league_score", "mvp", "rings", "ring_equity"]
-    act_cols = cols + ["proj_career_value_p10", "proj_career_value_p50", "proj_career_value_p90",
+            "games", "career_value", "all_star", "all_league_score", "mvp", "rings", "ring_equity"] + pts
+    act_cols = cols[:4] + ["proj_hof_score"] + cols[4:] + ["proj_career_value_p10", "proj_career_value_p50", "proj_career_value_p90",
                        "proj_all_star", "proj_all_league_score", "proj_seasons_left"]
     active = p[p["active"] == 1].sort_values("hof_prob", ascending=False)
     active[act_cols].round(3).to_csv(OUT / "hof_active_players.csv", index=False)

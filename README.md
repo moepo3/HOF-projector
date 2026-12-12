@@ -129,6 +129,25 @@ A logistic regression on `career_value, all_star, all_league_score, all_def_scor
 | mvp_any | 0.40 |
 | all_def_score | 0.28 |
 
+**The Hall of Fame score.** The model's output is also given as a score where an empty career is 0 and **100 is a coin flip**. It's the model's log-odds rescaled, so it's a straight sum of points per accolade, the same for every player:
+
+| Accolade | Points |
+|---|---|
+| MVP (ever won one) | 38.6 |
+| Finals MVP | 23.3 |
+| All-Star game | 12.1 |
+| Best player on a champion (ring equity 0.3) | 11.7 |
+| 1st-team All-NBA (2nd = half, 3rd = quarter) | 10.6 |
+| Title | 7.6 |
+| 1st-team All-Defense (2nd = half) | 3.6 |
+| 10 wins of career value | 3.1 |
+
+| Score | 50 | 80 | 90 | 100 | 110 | 120 | 130 | 150 |
+|---|---|---|---|---|---|---|---|---|
+| P(HOF), finished career | 1% | 15% | 30% | 50% | 70% | 85% | 93% | 99% |
+
+For example, Derrick Rose: 38.6 (MVP) + 36.2 (3 All-Star games) + 15.1 (career value) + 10.6 (All-NBA) = 100.4. The scale has no ceiling (LeBron is around 780), because it's a sum, not a percentage. For active players, `hof_score` is the career so far and `proj_hof_score` is the expected final score. Their probability also reflects how uncertain the rest of the career is, so a projected 100 isn't exactly 50%. Negative career value earns 0 points, not negative, so no score drops below 0. The `pts_*` columns in the outputs hold each player's points by category.
+
 - **Labels:** inductees from Basketball-Reference's HOF table through the Class of 2026. Fourteen inductees whose induction rests mainly on non-NBA careers (international, college or contributor credentials: Sabonis, Petrovic, Yao, Marciulionis, Divac, Kukoc, Sampson, Cooper, Clifton and others, each with a reason in `ingest.NON_NBA_MERIT_HOF`) are left out of training and scoring.
 - **Training set:** players whose case is decided, meaning retired 2019 or earlier or already inducted, with 100+ games.
 - **Why logistic regression:** out-of-fold, it matches gradient boosting on recall and beats it on precision and Brier, and it's calibrated by construction (142.1 expected vs 142 actual inductees).

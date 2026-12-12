@@ -160,6 +160,28 @@ def simulated_features(b, sims: dict, i: int, first_season: float, sim_start: in
     return add_era(X, cap)
 
 
+def hof_score_points(model, X: pd.DataFrame) -> pd.DataFrame:
+    """The model's log-odds rescaled to a readable Hall of Fame score.
+
+    0 is an empty career (every feature at zero) and 100 is a coin flip
+    (P = 50%).  Because the model is linear in log-odds, the score is a sum
+    of points per category: pts_k = 100 * (coef_k / sd_k) * x_k / unit,
+    where unit = -(log-odds of an empty career).  So every All-Star game,
+    title or Finals MVP is worth a fixed number of points for everyone, and
+    the points add up to the score.  Negative career value earns 0 points
+    rather than negative, so no score goes below 0 (it only matters for
+    players far from the Hall).  For a finished career the score maps
+    one-to-one to the probability: P = 1 / (1 + exp(-unit * (score/100 - 1))).
+    """
+    lr, sc = model.named_steps["logisticregression"], model.named_steps["standardscaler"]
+    w = lr.coef_[0] / sc.scale_
+    unit = -(lr.intercept_[0] - (w * sc.mean_).sum())
+    x = X[FEATURES].clip(lower=0).values
+    pts = pd.DataFrame(100 * x * w / unit, columns=[f"pts_{c}" for c in FEATURES], index=X.index)
+    pts["hof_score"] = pts.sum(axis=1)
+    return pts
+
+
 def project_actives(model, t: dict, f_now: pd.DataFrame, cap: float) -> pd.DataFrame:
     """P(HOF) for active players, averaged over simulated career completions."""
     active_ids = f_now.loc[f_now["active"] == 1, "player_id"].tolist()
@@ -179,6 +201,10 @@ def project_actives(model, t: dict, f_now: pd.DataFrame, cap: float) -> pd.DataF
         rows.append({
             "player_id": pid,
             "hof_prob": float(p.mean()),
+            # expected final score; for an active player 100 is not exactly
+            # 50%, because his probability also reflects how uncertain the
+            # rest of his career is
+            "proj_hof_score": float(hof_score_points(model, X)["hof_score"].mean()),
             "proj_career_value_p10": float(np.percentile(X["career_value"], 10)),
             "proj_career_value_p50": float(np.percentile(X["career_value"], 50)),
             "proj_career_value_p90": float(np.percentile(X["career_value"], 90)),
@@ -224,6 +250,7 @@ def run() -> pd.DataFrame:
     f.loc[train.index, "hof_prob_oof"] = oof
     f["hof_prob"] = model.predict_proba(f[FEATURES])[:, 1]
     f["hof_prob_basis"] = np.where(f["active"] == 1, "projected", "actual career")
+    f = f.join(hof_score_points(model, f))
 
     log.info("projecting active careers ...")
     proj = project_actives(model, t, f, cap)
@@ -235,14 +262,15 @@ def run() -> pd.DataFrame:
     g = pd.read_sql("SELECT player_id, greatness_score, alltime_rank FROM greatness", engine)
     f = f.merge(g, on="player_id", how="left")
 
-    cols = ["player_id", "name", "alltime_rank", "greatness_score", "hof_prob", "hof_prob_oof", "hof_prob_basis",
+    cols = ["player_id", "name", "alltime_rank", "greatness_score", "hof_score", "proj_hof_score",
+            "hof_prob", "hof_prob_oof", "hof_prob_basis",
             "hof_inducted", "nba_merit_hof", "non_nba_merit_reason", "active", "decided",
             "first_season", "last_season", "games", "career_value", "peak5_value", "all_star",
             "all_league_1", "all_league_2", "all_league_3", "all_league_score", "mvp", "mvp_share",
             "finals_mvp", "rings", "ring_equity", "era", "po_games", "po_ws", "po_ws_excess",
             "proj_career_value_p10", "proj_career_value_p50", "proj_career_value_p90",
             "proj_all_star", "proj_all_league_score", "proj_mvp_share", "proj_seasons_left",
-            "seeded_from_partial_season"]
+            "seeded_from_partial_season"] + [f"pts_{c}" for c in FEATURES]
     out = f[cols].sort_values("alltime_rank")
     out.to_csv(PROCESSED_DIR / "hof_predictions.csv", index=False)
     log.info(f"saved {PROCESSED_DIR / 'hof_predictions.csv'}")

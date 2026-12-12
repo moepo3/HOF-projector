@@ -2,6 +2,10 @@
 
 Each round lists what changed, why, and what it did to the scorecard. All metrics are out-of-fold unless noted. Rejected ideas are listed with their numbers, so nobody has to re-test them blind.
 
+## Round 4b: a readable Hall of Fame score (December 2026)
+
+Added `hof_score`, `proj_hof_score` and `pts_*` columns: the HOF model's log-odds rescaled so an empty career is 0 and a coin flip is 100. Nothing about the model changed. The scale is linear in log-odds, so every accolade is worth fixed points for everyone and the points add up to the score (MVP 38.6, Finals MVP 23.3, All-Star game 12.1, title 7.6; full table in the README). For a finished career the score maps one-to-one to the probability.
+
 ## Round 4: the era term was measuring time, not voters (December 2026)
 
 Prompted by a question: old players have had decades for their cases to close, while recent retirees haven't. Is the "lenient early voters" effect just that?
