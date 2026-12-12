@@ -29,6 +29,12 @@ Components (all learned from NBA seasons, 1980-2026)
        All-Star          logistic on value
        All-League tier   multinomial logistic on value (none / 3rd / 2nd / 1st)
        MVP share         mean share in value bins (isotonic)
+       All-Defense       expected score (1st 1, 2nd 0.5) given value
+                         (isotonic).  Defense is only loosely tied to
+                         value, so this undershoots specialists; their
+                         selections to date are counted in full.
+       MVP win           P(MVP) given season value (isotonic), drawn
+       Finals MVP        P(Finals MVP) given season value (isotonic)
        ring equity       mean ring equity in value bins (isotonic): roughly
                          P(title | that good) x his expected share of it.
 Accolades are drawn season by season, then added to the player's actual
@@ -142,6 +148,10 @@ class ProjectionModel:
         self.e_mvp = IsotonicRegression(out_of_bounds="clip", y_min=0).fit(m["season_value"], ms)
         rq = m.merge(ring_by_season, on=["player_id", "season"], how="left")["equity"].fillna(0).values
         self.e_ring = IsotonicRegression(out_of_bounds="clip", y_min=0).fit(m["season_value"], rq)
+        adef = flag("All_Defense_1") + 0.5 * flag("All_Defense_2")
+        self.e_alldef = IsotonicRegression(out_of_bounds="clip", y_min=0).fit(m["season_value"], adef)
+        self.p_mvp = IsotonicRegression(out_of_bounds="clip", y_min=0, y_max=1).fit(m["season_value"], flag("MVP"))
+        self.e_fmvp = IsotonicRegression(out_of_bounds="clip", y_min=0, y_max=1).fit(m["season_value"], flag("Finals_MVP"))
         log.info(f"accolade models trained on {len(m)} seasons (2000-{LAST_COMPLETE_SEASON})")
 
     # -- simulation ----------------------------------------------------------
@@ -161,7 +171,8 @@ class ProjectionModel:
         on_roster = np.repeat(start["on_current_roster"].values[:, None], n_sims, 1)
         first = True
         tot = {k: np.zeros((P, n_sims)) for k in
-               ("career_value", "all_star", "all_league_score", "mvp_share", "ring_equity", "seasons")}
+               ("career_value", "all_star", "all_league_score", "all_def_score", "mvp_share", "mvp",
+                "ring_equity", "finals_mvp", "seasons")}
 
         coef, icpt = self.trans.coef_, self.trans.intercept_
         age_coef = coef[2:]
@@ -197,6 +208,10 @@ class ProjectionModel:
             tot["all_league_score"] += alive * self.tier_value[tier].reshape(P, n_sims)
             tot["mvp_share"]        += alive * self.e_mvp.predict(vf.ravel()).reshape(P, n_sims)
             tot["ring_equity"]      += alive * self.e_ring.predict(vf.ravel()).reshape(P, n_sims)
+            tot["all_def_score"]    += alive * self.e_alldef.predict(vf.ravel()).reshape(P, n_sims)
+            p_mvp = self.p_mvp.predict(vf.ravel()).reshape(P, n_sims)
+            tot["mvp"]              += alive * (rng.random((P, n_sims)) < p_mvp)
+            tot["finals_mvp"]       += alive * self.e_fmvp.predict(vf.ravel()).reshape(P, n_sims)
             tot["career_value"]     += v_new
             tot["seasons"]          += alive
 

@@ -226,10 +226,36 @@ def ingest_finals(engine) -> pd.DataFrame:
     return f
 
 
+def ingest_playoffs(engine) -> pd.DataFrame:
+    """
+    Playoff advanced lines from Basketball-Reference (scripts/fetch_playoffs.py).
+    The regular-season dataset has no playoff stats, and without them the
+    models can't tell a player who rose in the playoffs from one who shrank.
+    """
+    log.info("--- playoffs ---")
+    p = pd.read_csv(REF_DIR / "bbref_playoffs_advanced.csv")
+    p.to_sql("playoff_seasons", engine, if_exists="replace", index=False)
+    log.info(f"playoffs: {len(p)} player-postseasons ({p['season'].min()}-{p['season'].max()})")
+    return p
+
+
 # ---------------------------------------------------------------------------
 # Awards
 # ---------------------------------------------------------------------------
-def ingest_awards(engine, finals: pd.DataFrame) -> None:
+RETRO_FMVP_CREDIT = 0.6   # measured agreement of the rule with the official award, 1969-2026
+
+
+def retro_finals_mvp(finals: pd.DataFrame, playoffs: pd.DataFrame) -> pd.DataFrame:
+    champs = finals[finals["finals_mvp"].isna()][["season", "lg", "champ"]]
+    c = playoffs.merge(champs, left_on=["season", "lg", "team"], right_on=["season", "lg", "champ"])
+    top = c.sort_values("ws", ascending=False).groupby(["season", "lg"]).head(1)
+    log.info(f"retroactive Finals MVPs for {len(top)} pre-1969 titles: "
+             f"{top['player_id'].value_counts().head(4).to_dict()}")
+    return pd.DataFrame({"player_id": top["player_id"], "season": top["season"], "lg": top["lg"],
+                         "award": "Finals_MVP", "share": RETRO_FMVP_CREDIT})
+
+
+def ingest_awards(engine, finals: pd.DataFrame, playoffs: pd.DataFrame) -> None:
     log.info("--- awards ---")
     recs = []
 
@@ -265,10 +291,20 @@ def ingest_awards(engine, finals: pd.DataFrame) -> None:
     recs.append(shares.assign(award=shares["label"] + "_Share")[["player_id", "season", "lg", "award", "share"]])
     recs.append(shares[shares["winner"]].assign(award=shares["label"], share=np.nan)[["player_id", "season", "lg", "award", "share"]])
 
-    # Finals MVP (award began 1969 in the NBA; the ABA named a playoff MVP too).
+    # Finals MVP.  Official: NBA from 1969, ABA Playoffs MVP 1968-76.
     fm = finals[finals["finals_mvp"].notna()]
     recs.append(pd.DataFrame({"player_id": fm["finals_mvp"], "season": fm["season"], "lg": fm["lg"],
                               "award": "Finals_MVP", "share": np.nan}))
+    # Retroactive for the 22 BAA/NBA titles before 1969: the champion's player
+    # with the most playoff win shares.  Without this, Bill Russell's 11 titles
+    # and Mikan's 5 would earn no Finals MVPs only because the award didn't
+    # exist yet.  On 1969-2026, where the official award exists, this rule
+    # picks the official winner 60% of the time; the misses are mostly a
+    # teammate with a strong claim (Bird for Maxwell in 1981, Duncan for
+    # Leonard in 2014), since the award judges the Finals alone.  So each
+    # retroactive award counts as RETRO_FMVP_CREDIT = 0.6 of one (stored in
+    # `share`; features.accolade_features applies it).
+    recs.append(retro_finals_mvp(finals, playoffs))
 
     awards = pd.concat(recs, ignore_index=True).dropna(subset=["player_id"])
     awards = awards.drop_duplicates(["player_id", "season", "lg", "award"])
@@ -300,7 +336,8 @@ def run():
     league = ingest_league(engine)
     ingest_seasons(engine, league)
     finals = ingest_finals(engine)
-    ingest_awards(engine, finals)
+    playoffs = ingest_playoffs(engine)
+    ingest_awards(engine, finals, playoffs)
     validate(engine)
     log.info(f"Ingestion complete -> {DB_PATH}")
 

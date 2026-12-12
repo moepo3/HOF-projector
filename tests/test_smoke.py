@@ -54,10 +54,16 @@ def test_accolade_scores_and_aba_discount():
 def test_make_pairs_skips_unlisted_ties_and_is_balanced():
     Z = np.arange(8, dtype=float).reshape(4, 2)
     rank = np.array([1, 2, greatness.UNLISTED_RANK, greatness.UNLISTED_RANK])
-    D, y = greatness.make_pairs(Z, rank, np.arange(4), np.random.RandomState(0))
+    D, y, w = greatness.make_pairs(Z, rank, np.arange(4), np.random.RandomState(0))
     # pairs: (1,2), (1,u), (1,u), (2,u), (2,u); the unlisted-unlisted pair is skipped
     assert len(y) == 5
     assert set(np.unique(y)) <= {0.0, 1.0}
+    assert w.mean() == pytest.approx(1.0)
+
+
+def test_pair_weights_favour_the_top_of_the_list():
+    assert greatness.pair_weight(np.array([1.0]), np.array([5.0]))[0] > \
+           greatness.pair_weight(np.array([81.0]), np.array([85.0]))[0]
 
 
 def test_pairwise_weights_recover_true_ordering():
@@ -65,8 +71,8 @@ def test_pairwise_weights_recover_true_ordering():
     Z = rng.normal(size=(120, 2))
     score = 2 * Z[:, 0] + 0.5 * Z[:, 1]
     rank = (-score).argsort().argsort() + 1.0
-    D, y = greatness.make_pairs(Z, rank, np.arange(120), rng)
-    w = greatness.fit_weights(D, y)
+    D, y, pw = greatness.make_pairs(Z, rank, np.arange(120), rng)
+    w = greatness.fit_weights(D, y, pw)
     assert w[0] > w[1] > 0
 
 
@@ -131,3 +137,42 @@ def test_ranking_top_and_hof_calibration():
     assert abs(expected - actual) / actual < 0.1
     active_expected = p.loc[p["active"] == 1, "hof_prob"].sum()
     assert 15 < active_expected < 45
+
+
+# ---------------------------------------------------------------------------
+# Round 2: playoffs, Finals MVP, era
+# ---------------------------------------------------------------------------
+def test_playoff_excess_is_relative_to_own_regular_season():
+    s = pd.DataFrame({"player_id": ["a", "b"], "season": [2000, 2000], "lg": ["NBA", "NBA"],
+                      "ws": [10.0, 10.0], "mp_total": [2400.0, 2400.0]})       # both 0.2 WS/48
+    po = pd.DataFrame({"player_id": ["a", "b"], "season": [2000, 2000], "lg": ["NBA", "NBA"],
+                       "g": [10, 10], "mp": [480.0, 480.0], "ws": [3.0, 1.0]})  # 0.3 vs 0.1 WS/48
+    out = features.playoff_features(s, po)
+    # average change is 0, so a gains +0.1 WS/48 over 10 games (= 1 win), b loses 1
+    assert out.loc["a", "po_ws_excess"] == pytest.approx(1.0)
+    assert out.loc["b", "po_ws_excess"] == pytest.approx(-1.0)
+
+
+def test_retroactive_finals_mvp_gets_partial_credit():
+    a = pd.DataFrame({"player_id": ["x", "x"], "award": ["Finals_MVP", "Finals_MVP"],
+                      "lg": ["NBA", "NBA"], "share": [np.nan, 0.6]})
+    assert features.accolade_features(a).loc["x", "finals_mvp"] == pytest.approx(1.6)
+
+
+@needs_db
+def test_retro_finals_mvps_and_playoff_extremes(engine):
+    f = pd.read_sql("SELECT player_id, finals_mvp, po_ws_excess, mvp_any FROM features", engine).set_index("player_id")
+    assert f.loc["russebi01", "finals_mvp"] == pytest.approx(6 * 0.6)    # no official award before 1969
+    assert f.loc["ervinju01", "finals_mvp"] == pytest.approx(2 * 0.8)    # two ABA Playoffs MVPs, ABA-discounted
+    assert f.loc["malonka01", "po_ws_excess"] < -5
+    assert f.loc["jamesle01", "po_ws_excess"] > 5
+    assert f.loc["rosede01", "mvp_any"] == 1
+
+
+@needs_out
+def test_era_variable_is_capped_for_active_players():
+    import classifier
+    f = pd.read_csv(PROCESSED_DIR / "player_features.csv")
+    cap = classifier.era_cap(f)
+    assert 2005 < cap < 2020
+    assert classifier.add_era(f[f["active"] == 1], cap)["era"].eq(cap).mean() > 0.99

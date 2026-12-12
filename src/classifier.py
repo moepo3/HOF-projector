@@ -5,16 +5,45 @@ Hall of Fame probability model.
 
 Model
 -----
-Logistic regression on five standardized career features:
+Logistic regression on eight standardized career features:
 
-    career_value, all_star, all_league_score, ring_equity, league_teams
+    career_value, all_star, all_league_score, all_def_score, ring_equity,
+    finals_mvp, mvp_any, era
 
-MVP voting share was in the first version and was removed after the ablation
-test in scripts/sensitivity.py: dropping it improved out-of-fold recall
-(0.894 -> 0.908), precision (0.920 -> 0.921) and Brier (0.009 -> 0.008).
-MVP-level careers are Hall of Fame locks on every other feature, so the
-feature only added noise among borderline players.  (It stays in the
-all-time ranking, where removing it costs the most of any component.)
+all_def_score  All-Defensive teams (1st 1, 2nd 0.5; selections began 1969).
+               Added in round 2: best out-of-fold Brier of any variant
+               (0.0076 -> 0.0073), precision 0.935 -> 0.949, and it is the
+               one thing that sees Dennis Rodman (0.61 -> 0.91), while
+               lowering Robert Horry (0.56 -> 0.37) and Shawn Marion.
+finals_mvp     Finals MVPs (official from 1969; 0.6 credit for a retroactive
+               one before that, see ingest.retro_finals_mvp).
+mvp_any        1 if he ever won MVP.  All 33 MVP winners whose careers are
+               decided (NBA and ABA) are in the Hall.  A count or vote-share
+               version doesn't capture "one MVP is a ticket in"; the flag
+               does, and it ties the version without it on out-of-fold
+               metrics (Brier 0.0076 vs 0.0077) while fixing Bill Walton
+               (0.62 -> 0.97).  Derrick Rose still comes out at ~30%, far
+               below the 33-for-33 record: his other numbers are the
+               thinnest of any MVP, so treat his number as a known miss.
+era            Mid-career year, capped at the latest mid-career year of an
+               inducted training player (~2013.5) so it never extrapolates.
+               Its weight is negative, and it describes Hall voters, not
+               players: from the same All-Star count, players whose careers
+               ended by 1970 were inducted far more often (3-4 All-Star
+               games: 55% then vs 6% for 2001-19 retirees), even though a
+               1960 All-Star was a top-27% rotation player and a 2020 one is
+               top-7%.  The Hall was simply more generous to its early eras.
+               Since active players will face today's voters, they're scored
+               at the capped, modern end.  The first version used league
+               size (teams) as this variable, with the wrong explanation
+               ("All-Stars are worth less in a bigger league"); mid-career
+               year fits better (recall 0.908 -> 0.923 with the other round-2
+               changes) and says what is actually going on.
+
+MVP vote share was removed after an ablation (it made the model worse once
+the other accolades were in).  Playoff statistics (po_ws, po_ws_excess) were
+tested and add nothing here: voters reward titles and Finals MVPs, which
+are already in, not playoff box scores.  See scripts/sensitivity.py.
 
 Logistic regression was chosen over the original LR + random forest +
 gradient boosting soft-voting ensemble because, measured out-of-fold on the
@@ -22,7 +51,7 @@ same players, it is as accurate (gradient boosting: recall 0.89 / precision
 0.91 / Brier 0.011; LR: 0.91 / 0.92 / 0.008) and it is calibrated by
 construction: its probabilities sum to the actual number of inductees, so
 "35%" means something.  It is also explainable: every prediction is a weighted
-sum of five numbers whose weights are printed below.  The original ensemble
+sum of eight numbers whose weights are printed below.  The original ensemble
 then layered hand-set floors and ceilings on top ("composite > 100 shows at
 least 80%", "backend >= 280 shows 100%", "marginal careers capped at 5%"),
 which overrode the model wherever it disagreed with the author.  Those are gone.
@@ -62,14 +91,15 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 from sqlalchemy import create_engine
 
-from config import DB_PATH, PROCESSED_DIR, LAST_COMPLETE_SEASON
+from config import DB_PATH, PROCESSED_DIR, LAST_COMPLETE_SEASON, CURRENT_SEASON
 from features import compute_features, load_tables, ring_equity_by_season
 from projection import ProjectionModel, starting_states
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s  %(levelname)s  %(message)s")
 log = logging.getLogger(__name__)
 
-FEATURES  = ["career_value", "all_star", "all_league_score", "ring_equity", "league_teams"]
+FEATURES  = ["career_value", "all_star", "all_league_score", "all_def_score", "ring_equity",
+             "era", "finals_mvp", "mvp_any"]
 MIN_GAMES = 100
 C_REG     = 1.0
 SEED      = 0
@@ -85,33 +115,47 @@ def training_set(f: pd.DataFrame) -> pd.DataFrame:
     return f[keep]
 
 
-def project_actives(model, t: dict, f_now: pd.DataFrame) -> pd.DataFrame:
+def era_cap(f: pd.DataFrame) -> float:
+    """Latest mid-career year among inducted training players: the era
+    variable is held there so the trend is never extrapolated."""
+    tr = training_set(f)
+    return float(tr.loc[tr["nba_merit_hof"] == 1, "mid_career_year"].max())
+
+
+def add_era(f: pd.DataFrame, cap: float) -> pd.DataFrame:
+    return f.assign(era=f["mid_career_year"].clip(upper=cap))
+
+
+def simulated_features(b, sims: dict, i: int, first_season: float, sim_start: int, cap: float) -> pd.DataFrame:
+    """Career features for every simulated completion of player i's career.
+    b: his actual features so far (Series) or None for a rookie."""
+    def base(c):
+        return float(b[c]) if b is not None and pd.notna(b.get(c)) else 0.0
+    seasons_left = sims["seasons"][i]
+    last = np.where(seasons_left > 0, sim_start - 1 + seasons_left, base("last_season") or sim_start)
+    X = pd.DataFrame({c: base(c) + sims[c][i] for c in
+                      ("career_value", "all_star", "all_league_score", "all_def_score", "mvp_share", "mvp",
+                       "ring_equity", "finals_mvp")})
+    X["mvp_any"] = (X["mvp"] > 0).astype(float)
+    X["mid_career_year"] = (first_season + last) / 2
+    return add_era(X, cap)
+
+
+def project_actives(model, t: dict, f_now: pd.DataFrame, cap: float) -> pd.DataFrame:
     """P(HOF) for active players, averaged over simulated career completions."""
     active_ids = f_now.loc[f_now["active"] == 1, "player_id"].tolist()
-    base = compute_features(t["players"], t["seasons"], t["team_seasons"], t["awards"], t["finals"],
+    base = compute_features(t["players"], t["seasons"], t["team_seasons"], t["awards"], t["finals"], t["playoff_seasons"],
                             through_season=LAST_COMPLETE_SEASON).set_index("player_id")
     rings = ring_equity_by_season(t["team_seasons"], t["seasons"], t["finals"])
     pm = ProjectionModel(t["seasons"], t["awards"], rings)
     start = starting_states(t["seasons"], active_ids)
     sims = pm.simulate(start)
 
-    P, S = sims["career_value"].shape
+    first = f_now.set_index("player_id")["first_season"]
     rows = []
     for i, pid in enumerate(start["player_id"]):
         b = base.loc[pid] if pid in base.index else None
-        def basev(c):
-            return float(b[c]) if b is not None and pd.notna(b[c]) else 0.0
-        base_seasons = basev("seasons")
-        X = pd.DataFrame({
-            "career_value":     basev("career_value") + sims["career_value"][i],
-            "all_star":         basev("all_star") + sims["all_star"][i],
-            "all_league_score": basev("all_league_score") + sims["all_league_score"][i],
-            "mvp_share":        basev("mvp_share") + sims["mvp_share"][i],
-            "ring_equity":      basev("ring_equity") + sims["ring_equity"][i],
-            # future seasons are played in a 30-team league
-            "league_teams":     (basev("league_teams") * base_seasons + 30 * sims["seasons"][i])
-                                / np.maximum(base_seasons + sims["seasons"][i], 1),
-        })
+        X = simulated_features(b, sims, i, float(first.get(pid, CURRENT_SEASON)), CURRENT_SEASON, cap)
         p = model.predict_proba(X[FEATURES])[:, 1]
         rows.append({
             "player_id": pid,
@@ -132,6 +176,9 @@ def run() -> pd.DataFrame:
     engine = create_engine(f"sqlite:///{DB_PATH}")
     t = load_tables(engine)
     f = pd.read_sql("SELECT * FROM features", engine)
+    cap = era_cap(f)
+    f = add_era(f, cap)
+    log.info(f"era variable capped at mid-career year {cap}")
 
     train = training_set(f)
     X, y = train[FEATURES], train["nba_merit_hof"].values
@@ -160,7 +207,7 @@ def run() -> pd.DataFrame:
     f["hof_prob_basis"] = np.where(f["active"] == 1, "projected", "actual career")
 
     log.info("projecting active careers ...")
-    proj = project_actives(model, t, f)
+    proj = project_actives(model, t, f, cap)
     f = f.merge(proj, on="player_id", how="left", suffixes=("", "_proj"))
     has_proj = f["hof_prob_proj"].notna()
     f.loc[has_proj, "hof_prob"] = f.loc[has_proj, "hof_prob_proj"]
@@ -173,7 +220,7 @@ def run() -> pd.DataFrame:
             "hof_inducted", "nba_merit_hof", "non_nba_merit_reason", "active", "decided",
             "first_season", "last_season", "games", "career_value", "peak5_value", "all_star",
             "all_league_1", "all_league_2", "all_league_3", "all_league_score", "mvp", "mvp_share",
-            "finals_mvp", "rings", "ring_equity", "league_teams",
+            "finals_mvp", "rings", "ring_equity", "era", "po_games", "po_ws", "po_ws_excess",
             "proj_career_value_p10", "proj_career_value_p50", "proj_career_value_p90",
             "proj_all_star", "proj_all_league_score", "proj_mvp_share", "proj_seasons_left",
             "seeded_from_partial_season"]

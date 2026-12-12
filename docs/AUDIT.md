@@ -37,7 +37,9 @@ This lists what was wrong with the pre-overhaul code (the `main` branch as of De
 
 ## Before / after
 
-| Metric | Original | Overhaul |
+Round 1 numbers. For the current model see the README; for what changed since, `docs/CHANGELOG.md`.
+
+| Metric | Original | Overhaul (round 1) |
 |---|---|---|
 | Spearman vs consensus top 100 | 0.742 | 0.912 |
 | Top-10 overlap | 6 / 10 | 10 / 10 |

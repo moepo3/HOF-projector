@@ -62,6 +62,8 @@ def run():
     engine = create_engine(f"sqlite:///{DB_PATH}")
     t = load_tables(engine)
     f = pd.read_sql("SELECT * FROM features", engine)
+    cap = C.era_cap(f)
+    f = C.add_era(f, cap)
     train = C.training_set(f)
     model = C.make_model().fit(train[C.FEATURES], train["nba_merit_hof"])
     rings = ring_equity_by_season(t["team_seasons"], t["seasons"], t["finals"])
@@ -71,21 +73,13 @@ def run():
     rows = []
     for as_of in AS_OF:
         start = states_as_of(t["seasons"], as_of)
-        base = compute_features(t["players"], t["seasons"], t["team_seasons"], t["awards"], t["finals"],
+        base = compute_features(t["players"], t["seasons"], t["team_seasons"], t["awards"], t["finals"], t["playoff_seasons"],
                                 through_season=as_of).set_index("player_id").reindex(start["player_id"]).fillna(0)
         sims = pm.simulate(start)
         probs = []
         for i, pid in enumerate(start["player_id"]):
             b = base.loc[pid]
-            X = pd.DataFrame({
-                "career_value": b["career_value"] + sims["career_value"][i],
-                "all_star": b["all_star"] + sims["all_star"][i],
-                "all_league_score": b["all_league_score"] + sims["all_league_score"][i],
-                "mvp_share": b["mvp_share"] + sims["mvp_share"][i],
-                "ring_equity": b["ring_equity"] + sims["ring_equity"][i],
-                "league_teams": (b["league_teams"] * b["seasons"] + 29 * sims["seasons"][i]) /
-                                np.maximum(b["seasons"] + sims["seasons"][i], 1),
-            })
+            X = C.simulated_features(b, sims, i, float(b["first_season"]), as_of + 1, cap)
             probs.append(model.predict_proba(X[C.FEATURES])[:, 1].mean())
         start["p"] = probs
         start = start.join(players[["name", "nba_merit_hof", "decided", "hof_inducted"]], on="player_id")

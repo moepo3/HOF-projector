@@ -1,0 +1,59 @@
+# Changelog
+
+Each round lists what changed, why, and what it did to the scorecard. All metrics are out-of-fold unless noted. Rejected ideas are listed with their numbers, so nobody has to re-test them blind.
+
+## Round 2: playoffs, Finals MVP, era (December 2026)
+
+Prompted by four problems with round 1's output:
+- long-career "compilers" ranked high (Karl Malone 11th vs a consensus 24th)
+- LeBron far ahead of Jordan
+- Bill Walton and Dennis Rodman far too low
+- a wrong explanation for the HOF model's era term
+
+### Added
+
+| Change | Why | Effect |
+|---|---|---|
+| Playoff stats for every postseason 1947-2026 (`scripts/fetch_playoffs.py`, `data/reference/bbref_playoffs_advanced.csv`) | The original data is regular season only, so the models couldn't tell a player who rose in the playoffs from one who shrank. | Enables `po_ws_excess` (below). |
+| `po_ws_excess` in the ranking | Playoff WS/48 vs his own regular-season rate, centred on each postseason, times minutes. Measured in wins. | Spearman +0.005 on its own. Malone is the most negative in history (-6.6), LeBron the most positive (+6.9). |
+| `finals_mvp` in the ranking and HOF model | It's one of the most important individual honours, and it's the only direct measure of playoff peak. | Ranking Spearman +0.005 on its own. Walton 172nd to 151st; Iguodala 195th to ~146th (not top 100, not a Hall of Famer). Neutral in the HOF model. |
+| Official ABA Playoffs MVPs 1968-76 (added to `bbref_finals.csv`) | The ABA's equivalent of Finals MVP. | Erving, Gilmore, McGinnis, Hawkins and others get credit, at the 0.8 ABA discount. |
+| Retroactive Finals MVPs for the 22 titles before 1969, at 0.6 credit | Otherwise Russell's 11 titles and Mikan's 5 earn none because the award didn't exist yet. The rule (the champion's top player by playoff win shares) matches the official award 60% of the time in 1969-2026, so it gets 0.6 of a vote. | Without it, adding Finals MVP dropped Russell from 4th to 8th. With full credit (1.0), Frank Ramsey-type picks diluted the signal. 0, 0.4, 0.6 and 1.0 were all within 0.005 Spearman; 0.6 was chosen because it's the measured accuracy, not because it scored best. |
+| NDCG pair weighting in the ranking fit | Lists are read from the top; ordering #1 vs #5 matters more than #81 vs #85. | Spearman 0.926 to 0.928 at the time it was added. Jordan sits much closer to LeBron (score 39.3 vs 45.6) than to Kareem at #3 (33.2). The consensus-noise test got a bit more sensitive (94% of the top 100 unchanged, from 98%), as expected when the top ranks carry more weight. |
+| `era` (capped mid-career year) replaces `league_teams` in the HOF model | Round 1's explanation ("All-Stars are worth less in a bigger league") was backwards: a 1960 All-Star was a top-27% rotation player, a 2020 one top-7%. The real effect is that Hall voters were more generous to early eras: with 3-4 All-Star games, 55% of pre-1970 retirees were inducted vs 6% of 2001-19 retirees. Mid-career year is the honest variable, capped at the latest era with inducted players so it never extrapolates. | Precision 0.942 to 0.949, Brier 0.008 to 0.007 vs the league-size version. |
+| `mvp_any` in the HOF model | All 33 decided MVP winners are in the Hall. | A wash on metrics (recall 0.930 without it, 0.908 with it; precision and Brier the same). Kept on that 33-for-33 record. Walton 68% to 99%, Derrick Rose 1% to ~20% (still a known miss). |
+| `all_def_score` in the HOF model | All-Defensive teams are how voters see defense. | Best Brier of any variant (0.0076 to 0.0073), precision 0.935 to 0.949. Rodman 61% to 93%; Robert Horry and Shawn Marion drop below 50%. |
+| MVP wins, Finals MVP and All-Defense in the career simulation | So active players' projected careers have the same features as the model. | Active expected HOFers 33.7 to 32.2 (historical range 29-34). |
+
+### Tested and rejected
+
+All of these are re-runnable in `scripts/sensitivity.py` (`results/sensitivity_rejected_ideas.csv`, `sensitivity_ranking_ablation.csv`, `sensitivity_hof_ablation.csv`).
+
+| Idea | Result | Why it was rejected |
+|---|---|---|
+| Expected-titles penalty: sum of (his share of team value) x P(title given team SRS). Dings stars on strong teams that didn't win. | Learned weight about zero once playoff performance is in; Spearman 0.922 to 0.921. Malone stays 13th. | His Jazz were rarely title favourites by SRS (0.42 expected titles), so the penalty is small. The lists punish playing worse in the playoffs, which `po_ws_excess` already measures. |
+| Era-weighted All-Star / All-NBA in the ranking ((teams/30)^alpha per selection) | Spearman 0.922 to 0.913 (alpha 0.5). Schayes 32nd to 43rd, but Malone and Chris Paul move up. | The consensus doesn't discount early All-Star selections as much as their selectivity suggests. |
+| Rebounding dominance (rebounds per 75 relative to each season's league median) | Rodman 176th to 118th, but Andre Drummond 311th to 155th and Dwight Howard into the top 35; Spearman to 0.915. | Doesn't distort the 1960s (Russell and Wilt ~2.2x the median); the problem is modern rebounding specialists. |
+| All-Defense / DPOY share in the ranking | Spearman down (0.917 / 0.906). | The lists don't reward defensive honours broadly. Kept in the HOF model, where they help. |
+| Peak seasons (best 1/3/5 seasons) | Fitted weight zero or negative given accolades. | All-NBA and MVP voting already are the peak measure. |
+| Square-root or log career value | Spearman down slightly. | The lists don't discount longevity; they discount specific players' playoff records. |
+| Playoff stats in the HOF model (`po_ws`, `po_ws_excess`) | No gain. | Voters reward titles and Finals MVPs, which are already in. |
+
+### Scorecard
+
+| | Round 1 | Round 2 |
+|---|---|---|
+| Ranking Spearman (out-of-fold) | 0.909 | 0.922 |
+| Top 10 / 25 / 50 / 100 overlap (in-sample) | 10 / 23 / 46 / 85 | 10 / 23 / 44 / 83 |
+| NBA 75 in our top 100 | 90.8% | 89.5% |
+| Median absolute rank error | 6.5 | 6 |
+| HOF recall / precision | 0.908 / 0.921 | 0.908 / 0.949 |
+| HOF Brier | 0.0083 | 0.0073 |
+| HOF false positives (P >= 50%, not inducted) | 11 | 7 |
+| Active expected HOFers | 33.7 | 32.2 |
+
+The ranking's top-100 overlap went down by two. Rank correlation over the whole list improved, but four non-consensus players moved into the bottom of the top 100 on playoff MVP credit (Zelmo Beaty, Roger Brown, Cliff Hagan, Joe Dumars). Scores in the 90-110 range are nearly tied, so that edge of the list is noisy.
+
+## Round 1: overhaul of the original model
+
+See `docs/AUDIT.md`.

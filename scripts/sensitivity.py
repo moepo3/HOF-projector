@@ -12,10 +12,14 @@ stand up to scrutiny, so each test changes one thing and reports what moves.
                            (b) how well each refit still matches the
                            *original* list.  If the model were memorizing the
                            list, noise would wreck it.
-3. HOF ablation            drop one feature at a time from the HOF model;
+3. Rejected ideas          features tried for the ranking and not adopted
+                           (expected-title penalty, rebounding dominance,
+                           era-weighted All-Stars, sqrt career value), with
+                           the fit and where key players land under each.
+4. HOF ablation            drop one feature at a time from the HOF model;
                            out-of-fold recall / precision / Brier.
-4. ABA-factor sensitivity  rebuild values with ABA_FACTOR in {0.7 .. 1.0}.
-5. Monte Carlo stability   active-player expected HOF count over 5 seeds.
+5. ABA-factor sensitivity  rebuild values with ABA_FACTOR in {0.7 .. 1.0}.
+6. Monte Carlo stability   active-player expected HOF count over 5 seeds.
 
 Results are written to data/processed/sensitivity_*.csv and printed.
 
@@ -41,7 +45,7 @@ import classifier as C           # noqa: E402
 import features as F             # noqa: E402
 import greatness as G            # noqa: E402
 import value as V                # noqa: E402
-from config import DB_PATH, PROCESSED_DIR   # noqa: E402
+from config import DB_PATH, PROCESSED_DIR, RAW_DIR, LAST_COMPLETE_SEASON   # noqa: E402
 from evaluate import ranking_metrics        # noqa: E402
 
 engine = create_engine(f"sqlite:///{DB_PATH}")
@@ -69,7 +73,7 @@ def test_ranking_ablation(f):
         m, *_ = greatness_oof(f, feats)
         rows.append({"dropped": drop or "(none)", "spearman_oof": m["spearman_top100"],
                      "overlap_top100": m["overlap_top100"], "overlap_top25": m["overlap_top25"]})
-    for add in ["peak3_value", "peak5_value", "finals_mvp", "all_def_score"]:
+    for add in ["peak3_value", "peak5_value", "all_def_score", "dpoy_share", "po_ws"]:
         m, *_ = greatness_oof(f, G.FEATURES + [add])
         rows.append({"dropped": f"(+{add})", "spearman_oof": m["spearman_top100"],
                      "overlap_top100": m["overlap_top100"], "overlap_top25": m["overlap_top25"]})
@@ -103,8 +107,11 @@ def test_hof_ablation(f):
         feats = [c for c in C.FEATURES if c != drop]
         r = hof_oof(f, feats)
         rows.append({"dropped": drop or "(none)", **r})
-    for add in ["mvp_share", "peak5_value", "all_def_score", "finals_mvp"]:
+    for add in ["mvp_share", "peak5_value", "dpoy_share", "po_ws", "po_ws_excess"]:
         rows.append({"dropped": f"(+{add})", **hof_oof(f, C.FEATURES + [add])})
+    # the original era proxy: league size instead of (capped) mid-career year
+    feats = [c if c != "era" else "league_teams" for c in C.FEATURES]
+    rows.append({"dropped": "(era -> league_teams)", **hof_oof(f, feats)})
     return pd.DataFrame(rows)
 
 
@@ -115,8 +122,9 @@ def test_aba_factor(f_base):
         V.ABA_FACTOR = factor
         F.ABA_FACTOR = factor
         s = V.build_season_values(t["seasons"])
-        f = F.compute_features(t["players"], s, t["team_seasons"], t["awards"], t["finals"])
+        f = F.compute_features(t["players"], s, t["team_seasons"], t["awards"], t["finals"], t["playoff_seasons"])
         f = G.attach_consensus(f)
+        f = C.add_era(f, C.era_cap(f))
         m, *_ = greatness_oof(f, G.FEATURES)
         h = hof_oof(f, C.FEATURES)
         rows.append({"aba_factor": factor, "spearman_oof": m["spearman_top100"],
@@ -136,18 +144,101 @@ def test_mc_stability(f):
         P.SEED = seed
         orig = P.ProjectionModel.simulate
         P.ProjectionModel.simulate = lambda self, start, n_sims=P.N_SIMS, seed=seed: orig(self, start, n_sims, seed)
-        proj = C.project_actives(model, t, f)
+        proj = C.project_actives(model, t, f, C.era_cap(f))
         P.ProjectionModel.simulate = orig
         rows.append({"seed": seed, "active_expected_hofers": proj["hof_prob"].sum(),
                      "p50_count": (proj["hof_prob"] >= 0.5).sum()})
     return pd.DataFrame(rows)
 
 
+# ---------------------------------------------------------------------------
+# Ideas tested and rejected for the ranking.  Each builds its candidate
+# feature here so the evidence can be re-run.
+# ---------------------------------------------------------------------------
+def expected_title_equity(t) -> pd.Series:
+    """Sum over seasons of (his share of team value) x P(title | team SRS):
+    the titles a player 'should' have won given how good his teams were."""
+    from sklearn.linear_model import LogisticRegression
+    ts = pd.read_csv(RAW_DIR / "Team Summaries.csv")
+    ts = ts[ts["team"] != "League Average"].drop(columns="team").rename(columns={"abbreviation": "team"})
+    ts["n_teams"] = ts.groupby(["season", "lg"])["team"].transform("count")
+    champs = t["finals"][["season", "lg", "champ"]].rename(columns={"champ": "team"}).assign(title=1)
+    ts = ts.merge(champs, how="left").fillna({"title": 0})
+    hist = ts[(ts["season"] <= LAST_COMPLETE_SEASON) & ts["srs"].notna()]
+    X = lambda d: np.c_[d["srs"], np.log(d["n_teams"])]
+    m = LogisticRegression().fit(X(hist), hist["title"])
+    hist = hist.assign(p_title=m.predict_proba(X(hist))[:, 1])
+    s = t["seasons"][["player_id", "season", "lg", "season_value", "mp_total", "g"]]
+    x = t["team_seasons"].merge(s.rename(columns={"season_value": "sv", "mp_total": "mps", "g": "gs"}),
+                                on=["player_id", "season", "lg"], how="left")
+    frac = np.where(x["mps"].fillna(0) > 0, x["mp_total"] / x["mps"], x["g"] / x["gs"])
+    x["tv"] = (x["sv"] * np.nan_to_num(frac, nan=1.0)).clip(lower=0)
+    x["share"] = x["tv"] / x.groupby(["season", "lg", "team"])["tv"].transform("sum")
+    x = x.merge(hist[["season", "lg", "team", "p_title"]], how="inner")
+    lw = np.where(x["lg"] == "ABA", V.ABA_FACTOR, 1.0)
+    return (lw * x["share"] * x["p_title"]).groupby(x["player_id"]).sum()
+
+
+def rebound_dominance(t) -> pd.Series:
+    """Seasons of rebounding far above the league norm: sum of
+    max(0, rebounds per 75 / league median - 1.6) over 1000+ minute seasons."""
+    s = t["seasons"]
+    r = s[(s["mp_total"] >= 1000) & s["trb_per75"].notna()].copy()
+    r["rel"] = r["trb_per75"] / r.groupby(["season", "lg"])["trb_per75"].transform("median")
+    return (r["rel"] - 1.6).clip(lower=0).groupby(r["player_id"]).sum()
+
+
+def era_weighted_accolades(t, alpha=0.5) -> pd.DataFrame:
+    """All-Star and All-League counts with each selection weighted by
+    (teams in league / 30)^alpha: a 1960 All-Star was a top-27% rotation
+    player, a 2020 one top-7%."""
+    a = t["awards"].merge(pd.read_sql("SELECT season, lg, n_teams FROM league_seasons", engine),
+                          on=["season", "lg"], how="left")
+    w = (a["n_teams"].fillna(a["n_teams"].median()) / 30) ** alpha * np.where(a["lg"] == "ABA", V.ABA_FACTOR, 1.0)
+    a = a.assign(w=w)
+    cnt = a.pivot_table(index="player_id", columns="award", values="w", aggfunc="sum", fill_value=0)
+    return pd.DataFrame({"as_era": cnt.get("All_Star", 0),
+                         "al_era": cnt.get("All_League_1", 0) + 0.5 * cnt.get("All_League_2", 0)
+                                   + 0.25 * cnt.get("All_League_3", 0)})
+
+
+def test_rejected_ideas(f):
+    t = F.load_tables(engine)
+    f = f.set_index("player_id")
+    f["exp_title_equity"] = expected_title_equity(t).reindex(f.index).fillna(0)
+    f["reb_dom"] = rebound_dominance(t).reindex(f.index).fillna(0)
+    f = f.join(era_weighted_accolades(t)).fillna({"as_era": 0, "al_era": 0})
+    f["sqrt_career_value"] = np.sqrt(f["career_value"].clip(lower=0))
+    f = f.reset_index()
+    swap = lambda old, new: [new if c == old else c for c in G.FEATURES]
+    variants = {
+        "(current model)": G.FEATURES,
+        "+ expected-title penalty": G.FEATURES + ["exp_title_equity"],
+        "+ rebound dominance": G.FEATURES + ["reb_dom"],
+        "era-weighted All-Star/All-League": [c for c in G.FEATURES if c not in ("all_star", "all_league_score")]
+                                             + ["as_era", "al_era"],
+        "sqrt(career value)": swap("career_value", "sqrt_career_value"),
+        "- finals_mvp, - po_ws_excess (round 1 model)": [c for c in G.FEATURES if c not in ("finals_mvp", "po_ws_excess")],
+    }
+    watch = {"malonka01": "Malone", "waltobi01": "Walton", "rodmade01": "Rodman", "drumman01": "Drummond",
+             "schaydo01": "Schayes", "jordami01": "Jordan"}
+    rows = []
+    for name, feats in variants.items():
+        m, pool, oof, w = greatness_oof(f, feats)
+        _, _, _, mu, sdv = G.fit(f, feats)
+        rank = pd.Series(((f[feats] - mu) / sdv).values @ w, index=f["player_id"]).rank(ascending=False)
+        rows.append({"variant": name, "spearman_oof": m["spearman_top100"], "overlap_top100": m["overlap_top100"],
+                     **{v: int(rank[k]) for k, v in watch.items()}, "weight_of_new_feature": w[-1]})
+    return pd.DataFrame(rows)
+
+
 def main():
     f = G.attach_consensus(pd.read_sql("SELECT * FROM features", engine))
+    f = C.add_era(f, C.era_cap(f))
     pd.set_option("display.width", 140)
     for name, fn in [("ranking_ablation", test_ranking_ablation),
                      ("consensus_noise", test_consensus_noise),
+                     ("rejected_ideas", test_rejected_ideas),
                      ("hof_ablation", test_hof_ablation),
                      ("aba_factor", test_aba_factor),
                      ("mc_stability", test_mc_stability)]:

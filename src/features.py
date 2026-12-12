@@ -17,7 +17,10 @@ Production (season_value, see value.py)
 
 Recognition at the time (accolades)
     all_star, all_league_1/2/3, all_def_1/2, mvp, mvp_share, dpoy, roy,
-    finals_mvp.  All-League includes All-ABA and All-BAA teams.  ABA honours
+    finals_mvp, mvp_any (won at least one MVP: all 33 decided MVP winners,
+    NBA and ABA, are in the Hall).  Finals MVP is official from 1969 (NBA)
+    and 1968 (ABA Playoffs MVP); earlier titles get a retroactive one worth
+    0.6 (ingest.retro_finals_mvp).  All-League includes All-ABA and All-BAA teams.  ABA honours
     (and ABA titles in ring_equity) are weighted by value.ABA_FACTOR = 0.8, the
     same measured discount applied to ABA production.
     mvp_share is the sum of MVP voting shares across seasons: it rewards
@@ -37,15 +40,26 @@ Winning
                     so was undefined before 1974 and (b) multiplied in the
                     opponent's record, which says nothing about the player.
 
+Playoffs (data/reference/bbref_playoffs_advanced.csv)
+    po_games, po_minutes, po_ws   playoff games, minutes, win shares
+    po_ws_excess    Did he play better or worse in the playoffs than in the
+                    regular season?  For each postseason: (playoff WS/48 minus
+                    his regular-season WS/48, minus that postseason's average
+                    change) x playoff minutes / 48, summed.  It's measured in
+                    wins, so it rewards both rising in the playoffs and doing
+                    it over many deep runs.  Karl Malone is the most negative
+                    in history (-6.6), LeBron the most positive (+6.9).
+                    Pre-1952 postseasons have no minutes and contribute 0.
+
 Context
+    mid_career_year (first_season + last_season) / 2.  The HOF model uses it
+                    (capped) to capture how the Hall's bar moved across eras.
     first_season, last_season, seasons, games, minutes, aba_share (fraction
     of career value earned in the ABA), birth_year, size_bucket.
     league_teams    average number of teams in his league, weighted by his
-                    season value.  The Hall inducts roughly as many players a
-                    year now as when the league had 8-14 teams, so the bar for a
-                    given set of accolades has risen; this lets the HOF model see
-                    that.  It is bounded (actives sit at 30, like every player
-                    since 2005), so it cannot extrapolate.
+                    season value.  Used by the first version of the HOF model
+                    as its era variable; replaced by mid_career_year (see
+                    classifier.py).  Kept for the sensitivity comparison.
 
 Usage
 -----
@@ -95,6 +109,24 @@ def production_features(s: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
+def playoff_features(s: pd.DataFrame, po: pd.DataFrame) -> pd.DataFrame:
+    p = po.groupby(["player_id", "season", "lg"], as_index=False)[["g", "mp", "ws"]].sum(min_count=1)
+    m = p.merge(s[["player_id", "season", "lg", "ws", "mp_total"]], on=["player_id", "season", "lg"],
+                how="left", suffixes=("", "_rs"))
+    ok = (m["mp"] > 0) & (m["mp_total"] > 0) & m["ws_rs"].notna()
+    m["d_ws48"] = np.where(ok, m["ws"] / m["mp"] * 48 - m["ws_rs"] / m["mp_total"] * 48, np.nan)
+    avg = (m[ok].assign(wd=m["d_ws48"] * m["mp"])
+                .groupby(["season", "lg"]).apply(lambda d: d["wd"].sum() / d["mp"].sum(), include_groups=False)
+                .rename("avg_d").reset_index())
+    m = m.merge(avg, on=["season", "lg"], how="left")
+    league = np.where(m["lg"] == "ABA", ABA_FACTOR, 1.0)
+    m["excess"] = np.where(ok, (m["d_ws48"] - m["avg_d"]) * m["mp"] / 48, 0.0) * league
+    m["ws_w"] = m["ws"].fillna(0) * league
+    g = m.groupby("player_id")
+    return pd.DataFrame({"po_games": g["g"].sum(), "po_minutes": g["mp"].sum(),
+                         "po_ws": g["ws_w"].sum(), "po_ws_excess": g["excess"].sum()})
+
+
 def style_profile(s: pd.DataFrame) -> pd.DataFrame:
     """
     How a player played at his best: minutes-weighted per-75 rates over his
@@ -117,6 +149,9 @@ def accolade_features(a: pd.DataFrame) -> pd.DataFrame:
     # ABA honours carry the same measured discount as ABA production
     # (value.ABA_FACTOR): an All-ABA team was chosen from a weaker league.
     a = a.assign(w=np.where(a["lg"] == "ABA", ABA_FACTOR, 1.0))
+    # Retroactive (pre-1969) Finals MVPs carry partial credit in `share`.
+    retro = (a["award"] == "Finals_MVP") & a["share"].notna()
+    a.loc[retro, "w"] *= a.loc[retro, "share"]
     a = a.assign(wshare=a["share"] * a["w"])
     counts = a[~a["award"].str.endswith("_Share")].pivot_table(
         index="player_id", columns="award", values="w", aggfunc="sum", fill_value=0)
@@ -155,30 +190,35 @@ def ring_features(team_rows: pd.DataFrame, s: pd.DataFrame, finals: pd.DataFrame
     return c.groupby("player_id").agg(rings=("season", "nunique"), ring_equity=("equity", "sum"))
 
 
-def compute_features(players, s, teams, awards, finals, through_season=None) -> pd.DataFrame:
+def compute_features(players, s, teams, awards, finals, playoffs, through_season=None) -> pd.DataFrame:
     """Feature table, optionally using only seasons/awards up to through_season."""
     if through_season is not None:
-        s      = s[s["season"] <= through_season]
-        teams  = teams[teams["season"] <= through_season]
-        awards = awards[awards["season"] <= through_season]
-        finals = finals[finals["season"] <= through_season]
+        s        = s[s["season"] <= through_season]
+        teams    = teams[teams["season"] <= through_season]
+        awards   = awards[awards["season"] <= through_season]
+        finals   = finals[finals["season"] <= through_season]
+        playoffs = playoffs[playoffs["season"] <= through_season]
     f = production_features(s)
+    f["mid_career_year"] = (f["first_season"] + f["last_season"]) / 2
     f = f.join(accolade_features(awards), how="left")
     f = f.join(ring_features(teams, s, finals), how="left")
+    f = f.join(playoff_features(s, playoffs), how="left")
     f = f.fillna({c: 0 for c in f.columns if c not in ("minutes",)})
+    f["mvp_any"] = (f["mvp"] > 0).astype(float)
     f = f.join(style_profile(s), how="left")
     return players.set_index("player_id").join(f, how="inner").reset_index()
 
 
 def load_tables(engine):
     return {name: pd.read_sql(f"SELECT * FROM {name}", engine)
-            for name in ("players", "seasons", "team_seasons", "awards", "finals")}
+            for name in ("players", "seasons", "team_seasons", "awards", "finals", "playoff_seasons")}
 
 
 def build_features() -> pd.DataFrame:
     engine = create_engine(f"sqlite:///{DB_PATH}")
     t = load_tables(engine)
-    f = compute_features(t["players"], t["seasons"], t["team_seasons"], t["awards"], t["finals"])
+    f = compute_features(t["players"], t["seasons"], t["team_seasons"], t["awards"], t["finals"],
+                         t["playoff_seasons"])
 
     out = PROCESSED_DIR / "player_features.csv"
     f.to_csv(out, index=False)
