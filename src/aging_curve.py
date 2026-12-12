@@ -34,7 +34,7 @@ from sqlalchemy import create_engine, text
 logging.basicConfig(level=logging.INFO, format="%(asctime)s  %(levelname)s  %(message)s")
 log = logging.getLogger(__name__)
 
-# Stats to build delta curves for — covers scoring, playmaking, rebounding,
+# Stats to build delta curves for: covers scoring, playmaking, rebounding,
 # defense, and composite value metrics. Per-75 stats allow cross-era comparison.
 CURVE_STATS = [
     "pts_per75",
@@ -49,7 +49,7 @@ CURVE_STATS = [
     "per",
 ]
 
-# Age range to model — outside this range, sample sizes get too small
+# Age range to model: outside this range, sample sizes get too small
 MIN_AGE = 18
 MAX_AGE = 42
 
@@ -109,7 +109,7 @@ def load_seasons(db_path: str) -> pd.DataFrame:
     # using a league-average approximation (100 possessions ≈ 48 min at ~1 pace)
     # This is a rough fallback; real normalization uses league_seasons pace table
     if df["pts_per75"].isna().all() and df["pts"].notna().any():
-        log.warning("per75 columns are null — computing approximate per-75 from per-game stats")
+        log.warning("per75 columns are null: computing approximate per-75 from per-game stats")
         mp_safe = df["mp"].replace(0, np.nan)
         for stat in ["pts", "ast", "trb", "stl", "blk"]:
             col = f"{stat}_per75"
@@ -159,7 +159,7 @@ def compute_deltas(df: pd.DataFrame) -> pd.DataFrame:
     df = df.sort_values(["player_id", "season"])
 
     # Only keep seasons where the player had a clean year-over-year
-    # (no multi-team seasons — use the TOT row if present, else skip)
+    # (no multi-team seasons: use the TOT row if present, else skip)
     # For simplicity here, if a player has multiple rows for a season, keep max games
     df = df.sort_values("g", ascending=False).drop_duplicates(
         subset=["player_id", "season"], keep="first"
@@ -210,7 +210,7 @@ def build_aging_curves(deltas: pd.DataFrame) -> pd.DataFrame:
     Aggregate per-player deltas into an empirical curve: one row per
     (age, size_bucket) with mean delta and sample size per stat.
 
-    Stratified by Guard / Wing / Big because size groups age differently —
+    Stratified by Guard / Wing / Big because size groups age differently -
     guards maintain quickness longer, bigs lose mobility faster.
     MIN_SAMPLE = 20 drops age buckets too sparse to be reliable.
     """
@@ -309,7 +309,7 @@ def plot_aging_curves(curves: pd.DataFrame, output_dir: str = "data/processed"):
         ax.axhline(0, color="black", linewidth=0.8, linestyle="--", alpha=0.5)
         ax.set_xlabel("Age")
         ax.set_ylabel(f"Cumulative Δ {stat}")
-        ax.set_title(f"NBA Aging Curve — {stat} (relative to age 22)")
+        ax.set_title(f"NBA Aging Curve: {stat} (relative to age 22)")
         ax.legend()
         ax.set_xlim(22, 40)
         plt.tight_layout()
@@ -347,7 +347,7 @@ def run(db_path: str, output_path: str, plot: bool = True):
     curves.to_csv(output_path, index=False)
     log.info(f"Aging curves saved to {output_path}")
 
-    # Save raw deltas too — useful for debugging and further analysis
+    # Save raw deltas too: useful for debugging and further analysis
     deltas_path = output_path.replace("aging_curves.csv", "aging_deltas.csv")
     deltas.to_csv(deltas_path, index=False)
     log.info(f"Raw deltas saved to {deltas_path}")

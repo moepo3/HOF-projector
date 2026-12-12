@@ -22,3 +22,6 @@ venv/
 
 # VS Code
 .vscode/
+
+# Packaging
+*.egg-info/

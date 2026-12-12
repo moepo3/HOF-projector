@@ -1,172 +1,133 @@
 """
 tests/test_smoke.py
 
-Smoke tests for the HOF projector pipeline.
+Two kinds of test:
+  * unit tests on small synthetic frames (always run), and
+  * data tests against data/hof.db and data/processed (skipped when the
+    pipeline hasn't been run).  These pin down facts that the original code
+    got wrong, so a regression shows up as a failing test.
 
-These verify that core logic functions return correct shapes and values
-without requiring the full database to be populated. Run with:
-
-    pytest tests/
+    pytest
 """
 
 import numpy as np
 import pandas as pd
 import pytest
+from sqlalchemy import create_engine
 
-from constants import AWARD_WEIGHTS, NBA_CHAMPIONS, FINALS_OPPONENTS, FINALS_MVP
-from features import (
-    best_consecutive_window,
-    window_averages,
-    compute_defensive_score,
-    compute_championship_scores,
-)
-
-
-# ---------------------------------------------------------------------------
-# constants.py
-# ---------------------------------------------------------------------------
-
-class TestConstants:
-    def test_award_weights_keys(self):
-        required = {"MVP", "Finals_MVP", "DPOY", "All_NBA_1", "All_Star"}
-        assert required.issubset(AWARD_WEIGHTS.keys())
-
-    def test_award_weights_ordering(self):
-        # MVP should outweigh All-Star — sanity check on relative magnitudes
-        assert AWARD_WEIGHTS["MVP"] > AWARD_WEIGHTS["All_Star"]
-        assert AWARD_WEIGHTS["All_NBA_1"] > AWARD_WEIGHTS["All_NBA_3"]
-
-    def test_nba_champions_coverage(self):
-        # Should cover from at least 1947 through 2024
-        assert min(NBA_CHAMPIONS.keys()) <= 1947
-        assert max(NBA_CHAMPIONS.keys()) >= 2024
-
-    def test_finals_opponents_symmetry(self):
-        # Every champion season should have a known Finals opponent
-        missing = set(NBA_CHAMPIONS.keys()) - set(FINALS_OPPONENTS.keys())
-        assert not missing, f"Missing Finals opponents for seasons: {missing}"
-
-    def test_finals_mvp_no_duplicate_seasons(self):
-        # Each season can only have one Finals MVP winner
-        assert len(FINALS_MVP) == len(set(FINALS_MVP.keys()))
+from config import DB_PATH, PROCESSED_DIR
+import features
+import greatness
+import value
+from evaluate import map_names, norm
 
 
 # ---------------------------------------------------------------------------
-# features.py — best_consecutive_window
+# Unit tests
 # ---------------------------------------------------------------------------
+def test_top_n_sum_ignores_nan_and_order():
+    assert features.top_n_sum(pd.Series([1.0, np.nan, 5.0, 3.0]), 2) == 8.0
+    assert features.top_n_sum(pd.Series([2.0]), 5) == 2.0
 
-def make_seasons(vorps, start_season=2010):
-    """Helper: build a minimal player-seasons DataFrame."""
-    return pd.DataFrame({
-        "season": range(start_season, start_season + len(vorps)),
-        "vorp":   vorps,
-        "g":      [70] * len(vorps),
+
+def test_vorp_constant_recovers_known_k():
+    rng = np.random.default_rng(0)
+    s = pd.DataFrame({"bpm": rng.normal(0, 3, 500), "mp_total": rng.uniform(500, 3000, 500), "g": 60})
+    s["vorp"] = 0.99 * (s["bpm"] + 2) * s["mp_total"] / (48 * 82)
+    assert value.fit_vorp_constant(s) == pytest.approx(0.99, abs=1e-6)
+
+
+def test_accolade_scores_and_aba_discount():
+    a = pd.DataFrame({
+        "player_id": ["x", "x", "x", "y", "y"],
+        "award":     ["All_League_1", "All_League_2", "MVP_Share", "All_League_1", "All_Star"],
+        "lg":        ["NBA", "NBA", "NBA", "ABA", "ABA"],
+        "share":     [np.nan, np.nan, 0.5, np.nan, np.nan],
     })
+    out = features.accolade_features(a)
+    assert out.loc["x", "all_league_score"] == pytest.approx(1.5)
+    assert out.loc["x", "mvp_share"] == pytest.approx(0.5)
+    assert out.loc["y", "all_league_score"] == pytest.approx(value.ABA_FACTOR)
+    assert out.loc["y", "all_star"] == pytest.approx(value.ABA_FACTOR)
 
 
-class TestBestConsecutiveWindow:
-    def test_returns_best_3_window(self):
-        seasons = make_seasons([1, 5, 6, 7, 2, 1])
-        window = best_consecutive_window(seasons, n=3)
-        assert window["vorp"].sum() == pytest.approx(18.0)
-
-    def test_fewer_seasons_than_window(self):
-        seasons = make_seasons([4, 5])
-        window = best_consecutive_window(seasons, n=7)
-        # Should return all available seasons, not crash
-        assert len(window) == 2
-
-    def test_gap_is_skipped(self):
-        # A gap of >2 years should not be selected as a window
-        seasons = pd.DataFrame({
-            "season": [2010, 2011, 2015, 2016, 2017],
-            "vorp":   [1,    1,    10,   10,   10],
-            "g":      [70] * 5,
-        })
-        window = best_consecutive_window(seasons, n=3)
-        assert all(window["season"] >= 2015)
-
-    def test_empty_input_returns_empty(self):
-        seasons = pd.DataFrame(columns=["season", "vorp", "g"])
-        window = best_consecutive_window(seasons, n=3)
-        assert window.empty
+def test_make_pairs_skips_unlisted_ties_and_is_balanced():
+    Z = np.arange(8, dtype=float).reshape(4, 2)
+    rank = np.array([1, 2, greatness.UNLISTED_RANK, greatness.UNLISTED_RANK])
+    D, y = greatness.make_pairs(Z, rank, np.arange(4), np.random.RandomState(0))
+    # pairs: (1,2), (1,u), (1,u), (2,u), (2,u); the unlisted-unlisted pair is skipped
+    assert len(y) == 5
+    assert set(np.unique(y)) <= {0.0, 1.0}
 
 
-# ---------------------------------------------------------------------------
-# features.py — window_averages
-# ---------------------------------------------------------------------------
+def test_pairwise_weights_recover_true_ordering():
+    rng = np.random.RandomState(1)
+    Z = rng.normal(size=(120, 2))
+    score = 2 * Z[:, 0] + 0.5 * Z[:, 1]
+    rank = (-score).argsort().argsort() + 1.0
+    D, y = greatness.make_pairs(Z, rank, np.arange(120), rng)
+    w = greatness.fit_weights(D, y)
+    assert w[0] > w[1] > 0
 
-class TestWindowAverages:
-    def test_weighted_by_games(self):
-        window = pd.DataFrame({
-            "g":          [10, 90],
-            "pts_per75":  [20.0, 10.0],
-            "vorp":       [1.0, 2.0],
-            "ws":         [2.0, 4.0],
-        })
-        avgs = window_averages(window)
-        # 90-game season should dominate the weighted average
-        assert avgs["pts_per75"] < 12.0
 
-    def test_empty_returns_empty_dict(self):
-        assert window_averages(pd.DataFrame()) == {}
-
-    def test_vorp_sum_is_total(self):
-        window = pd.DataFrame({
-            "g":    [50, 50],
-            "vorp": [3.0, 4.0],
-            "ws":   [5.0, 6.0],
-        })
-        avgs = window_averages(window)
-        assert avgs["vorp_sum"] == pytest.approx(7.0)
+def test_name_normalisation():
+    assert norm("Nikola Jokić") == "nikola jokic"
+    assert norm("Shaquille O'Neal*") == "shaquille oneal"
+    assert norm("Nate Archibald") == "tiny archibald"
+    players = pd.DataFrame({"name": ["Bobby Jones", "Bobby Jones"], "player_id": ["jonesbo01", "jonesbo02"],
+                            "career_value": [10.0, 90.0]})
+    assert map_names(pd.Series(["Bobby Jones"]), players).iloc[0] == "jonesbo02"
 
 
 # ---------------------------------------------------------------------------
-# features.py — compute_defensive_score
+# Data tests
 # ---------------------------------------------------------------------------
-
-class TestDefensiveScore:
-    def test_positive_dbpm_amplifies_blocks(self):
-        good_defender = pd.DataFrame({
-            "dbpm":      [3.0],
-            "blk_per75": [4.0],
-            "stl_per75": [2.0],
-        })
-        bad_defender = pd.DataFrame({
-            "dbpm":      [-2.0],
-            "blk_per75": [4.0],
-            "stl_per75": [2.0],
-        })
-        assert compute_defensive_score(good_defender) > compute_defensive_score(bad_defender)
-
-    def test_empty_returns_zero(self):
-        assert compute_defensive_score(pd.DataFrame()) == 0.0
+needs_db = pytest.mark.skipif(not DB_PATH.exists(), reason="run ./run_pipeline.sh first")
+needs_out = pytest.mark.skipif(not (PROCESSED_DIR / "hof_predictions.csv").exists(),
+                               reason="run ./run_pipeline.sh first")
 
 
-# ---------------------------------------------------------------------------
-# features.py — compute_championship_scores (unit, no DB)
-# ---------------------------------------------------------------------------
+@pytest.fixture(scope="module")
+def engine():
+    return create_engine(f"sqlite:///{DB_PATH}")
 
-class TestChampionshipScores:
-    def test_higher_vorp_share_scores_higher(self):
-        # Player A has more VORP on the same championship team — should score higher
-        seasons = pd.DataFrame({
-            "player_id": ["player_a", "player_b"],
-            "season":    [1991, 1991],
-            "team":      ["CHI", "CHI"],
-            "vorp":      [8.0, 2.0],
-        })
-        scores = compute_championship_scores(seasons)
-        a_score = scores[scores["player_id"] == "player_a"]["championship_score"].values[0]
-        b_score = scores[scores["player_id"] == "player_b"]["championship_score"].values[0]
-        assert a_score > b_score
 
-    def test_non_champion_team_not_scored(self):
-        seasons = pd.DataFrame({
-            "player_id": ["player_x"],
-            "season":    [1991],
-            "team":      ["LAL"],   # LA lost to Chicago in 1991
-            "vorp":      [5.0],
-        })
-        scores = compute_championship_scores(seasons)
-        assert "player_x" not in scores["player_id"].values
+@needs_db
+def test_no_double_counted_traded_seasons(engine):
+    s = pd.read_sql("SELECT player_id, season, lg FROM seasons", engine)
+    assert not s.duplicated().any()
+
+
+@needs_db
+def test_pre_1974_players_have_value(engine):
+    f = pd.read_sql("SELECT player_id, career_value FROM features", engine).set_index("player_id")
+    # Russell and Chamberlain played (almost) entirely before BPM existed.
+    assert f.loc["russebi01", "career_value"] > 150
+    assert f.loc["chambwi01", "career_value"] > 200
+
+
+@needs_db
+def test_hof_labels_use_correct_ids(engine):
+    p = pd.read_sql("SELECT player_id, hof_inducted, nba_merit_hof FROM players", engine).set_index("player_id")
+    assert p.loc["sabonar01", "hof_inducted"] == 1 and p.loc["sabonar01", "nba_merit_hof"] == 0
+    assert p.loc["sabondo01", "hof_inducted"] == 0          # Domantas, not Arvydas
+    assert p["hof_inducted"].sum() > 150
+
+
+@needs_db
+def test_finals_mvp_2024_is_brown(engine):
+    a = pd.read_sql("SELECT player_id FROM awards WHERE award='Finals_MVP' AND season=2024", engine)
+    assert a["player_id"].tolist() == ["brownja02"]
+
+
+@needs_out
+def test_ranking_top_and_hof_calibration():
+    r = pd.read_csv(PROCESSED_DIR / "alltime_ranking.csv")
+    top10 = set(r.head(10)["player_id"])
+    assert {"jordami01", "jamesle01", "abdulka01"} <= top10
+    p = pd.read_csv(PROCESSED_DIR / "hof_predictions.csv")
+    d = p[(p["decided"] == 1) & (p["hof_inducted"].eq(0) | p["nba_merit_hof"].eq(1))]
+    expected, actual = d["hof_prob_oof"].sum(), d["nba_merit_hof"].sum()
+    assert abs(expected - actual) / actual < 0.1
+    active_expected = p.loc[p["active"] == 1, "hof_prob"].sum()
+    assert 15 < active_expected < 45

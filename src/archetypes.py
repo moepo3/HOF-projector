@@ -4,7 +4,7 @@ archetypes.py
 Clusters NBA players into statistical archetypes based on peak performance.
 
 Key design decisions:
-    - NO BPM/OBPM/DBPM in clustering — these collapse stylistic differences
+    - NO BPM/OBPM/DBPM in clustering: these collapse stylistic differences
       into one number and belong in the classifier, not here
     - Style-only features: pts, ast, trb, blk, stl, ts_pct, usg, fg3a
     - (ast * 2.5) - pts as explicit playmaker vs scorer signal
@@ -104,13 +104,13 @@ def name_from_override(top_players: list):
 # Centroid-based naming (no BPM)
 # ---------------------------------------------------------------------------
 def name_from_centroid(c: dict):
-    pts  = c.get("peak7_pts_per75",  0)
-    ast  = c.get("peak7_ast_per75",  0)
-    trb  = c.get("peak7_trb_per75",  0)
-    blk  = c.get("peak7_blk_per75",  0)
-    stl  = c.get("peak7_stl_per75",  0)
-    usg  = c.get("peak7_usg_pct",    0)
-    ts   = c.get("peak7_ts_pct",     0)
+    pts  = c.get("prime_pts_per75",  0)
+    ast  = c.get("prime_ast_per75",  0)
+    trb  = c.get("prime_trb_per75",  0)
+    blk  = c.get("prime_blk_per75",  0)
+    stl  = c.get("prime_stl_per75",  0)
+    usg  = c.get("prime_usg_pct",    0)
+    ts   = c.get("prime_ts_pct",     0)
     fg3a = c.get("fg3a_adj",         0)
     pms  = c.get("playmaker_score",  0)   # (ast*2.5) - pts
 
@@ -143,11 +143,11 @@ def name_from_centroid(c: dict):
     if trb > 0.5 and pts < -0.3 and usg < -0.3:
         return "Energy Big"
 
-    # Point forward — high playmaker score, high pts
+    # Point forward: high playmaker score, high pts
     if pms > 0.5 and pts > 0.8:
         return "Point Forward"
 
-    # Pure playmaker — high pms, moderate pts
+    # Pure playmaker: high pms, moderate pts
     if pms > 1.0 and pts < 0.5:
         return "Pass-First Point Guard"
 
@@ -195,11 +195,11 @@ def name_from_centroid(c: dict):
 
 
 # ---------------------------------------------------------------------------
-# Feature preparation — modern era (post-1974)
+# Feature preparation: modern era (post-1974)
 # ---------------------------------------------------------------------------
 def prepare_modern_features(df: pd.DataFrame):
     """
-    Style-only features — NO BPM. BPM collapses HOW a player plays into
+    Style-only features: NO BPM. BPM collapses HOW a player plays into
     a single number, which destroys stylistic signal. Two players can have
     the same BPM through completely different means (scorer vs playmaker).
 
@@ -211,23 +211,23 @@ def prepare_modern_features(df: pd.DataFrame):
     d = df.copy()
 
     # Era-adjusted fg3a (0 for pre-1980 players)
-    d["fg3a_adj"] = d["peak7_fg3a"].fillna(0)
+    d["fg3a_adj"] = d["prime_fg3a"].fillna(0)
 
     # The key derived feature
-    d["playmaker_score"] = (d["peak7_ast_per75"].fillna(0) * 2.5) - d["peak7_pts_per75"].fillna(0)
+    d["playmaker_score"] = (d["prime_ast_per75"].fillna(0) * 2.5) - d["prime_pts_per75"].fillna(0)
 
     # Fill remaining nulls with median
-    for col in ["peak7_stl_per75", "peak7_blk_per75"]:
+    for col in ["prime_stl_per75", "prime_blk_per75"]:
         d[col] = d[col].fillna(d[col].median())
 
     features = [
-        "peak7_pts_per75",
-        "peak7_ast_per75",
-        "peak7_trb_per75",
-        "peak7_blk_per75",
-        "peak7_stl_per75",
-        "peak7_ts_pct",
-        "peak7_usg_pct",
+        "prime_pts_per75",
+        "prime_ast_per75",
+        "prime_trb_per75",
+        "prime_blk_per75",
+        "prime_stl_per75",
+        "prime_ts_pct",
+        "prime_usg_pct",
         "fg3a_adj",
         "playmaker_score",
     ]
@@ -248,19 +248,19 @@ def prepare_modern_features(df: pd.DataFrame):
 
 
 # ---------------------------------------------------------------------------
-# Feature preparation — pre-1974 era
+# Feature preparation: pre-1974 era
 # Only pts, ast, trb, fg_pct available reliably
 # ---------------------------------------------------------------------------
 def prepare_pre74_features(df: pd.DataFrame):
     d = df.copy()
 
-    d["playmaker_score"] = (d["peak7_ast_per75"].fillna(0) * 2.5) - d["peak7_pts_per75"].fillna(0)
+    d["playmaker_score"] = (d["prime_ast_per75"].fillna(0) * 2.5) - d["prime_pts_per75"].fillna(0)
 
     features = [
-        "peak7_pts_per75",
-        "peak7_ast_per75",
-        "peak7_trb_per75",
-        "peak7_ts_pct",
+        "prime_pts_per75",
+        "prime_ast_per75",
+        "prime_trb_per75",
+        "prime_ts_pct",
         "playmaker_score",
     ]
 
@@ -273,7 +273,7 @@ def prepare_pre74_features(df: pd.DataFrame):
         else:
             d[col] = 0.0
 
-    # Final safety net — replace any remaining NaN or inf with 0
+    # Final safety net: replace any remaining NaN or inf with 0
     d[features] = d[features].fillna(0.0).replace([np.inf, -np.inf], 0.0)
 
     X = StandardScaler().fit_transform(d[features].values)
@@ -284,7 +284,7 @@ def prepare_pre74_features(df: pd.DataFrame):
 # Silhouette k selection
 # Tests a range of k values and picks the one with the best silhouette score.
 # Silhouette measures how similar a point is to its own cluster vs. other
-# clusters — higher = tighter, more distinct clusters.
+# clusters: higher = tighter, more distinct clusters.
 # ---------------------------------------------------------------------------
 def find_best_k(X: np.ndarray, k_range: range, random_state: int = 42):
     scores = {}
@@ -305,17 +305,12 @@ def find_best_k(X: np.ndarray, k_range: range, random_state: int = 42):
 # Rank players within cluster
 # ---------------------------------------------------------------------------
 def rank_players_in_cluster(cluster_df: pd.DataFrame, features_df: pd.DataFrame):
-    cols = ["player_id", "name", "hof_inducted",
-            "peak7_vorp_sum", "award_score", "championship_score",
-            "rings", "peak7_pts_per75", "peak7_ast_per75",
-            "peak7_trb_per75"]
+    # Exemplars are the cluster's most accomplished players: career value
+    # plus All-League selections (the same ingredients as the ranking model).
+    cols = ["player_id", "name", "hof_inducted", "career_value", "all_league_score"]
     cols = [c for c in cols if c in features_df.columns]
     merged = cluster_df.merge(features_df[cols], on="player_id", how="left")
-    merged["rank_score"] = (
-        merged.get("peak7_vorp_sum",       pd.Series(0)).fillna(0) * 1.0 +
-        merged.get("award_score",          pd.Series(0)).fillna(0) * 0.5 +
-        merged.get("championship_score",   pd.Series(0)).fillna(0) * 2.0
-    )
+    merged["rank_score"] = merged["career_value"].fillna(0) + 10 * merged["all_league_score"].fillna(0)
     return merged.sort_values("rank_score", ascending=False)
 
 
@@ -380,8 +375,8 @@ def cluster_cohort(
         log.info(f"      Players:   {n_players} ({n_hof} HOF, {hof_rate:.0%} HOF rate)")
         log.info(f"      Top 10:    {', '.join(top10)}")
 
-        key = ["peak7_pts_per75", "peak7_ast_per75", "peak7_trb_per75",
-               "peak7_blk_per75", "peak7_ts_pct"]
+        key = ["prime_pts_per75", "prime_ast_per75", "prime_trb_per75",
+               "prime_blk_per75", "prime_ts_pct"]
         key = [s for s in key if s in cluster_df.columns]
         log.info(f"      Avg stats: {cluster_df[key].mean().round(1).to_dict()}")
 
@@ -409,14 +404,14 @@ def build_archetypes(
     features = pd.read_csv(features_path)
     log.info(f"Loaded {len(features)} players")
 
-    features = features[features["games_played"] >= MIN_GAMES].copy()
+    features = features[features["games"] >= MIN_GAMES].copy()
     log.info(f"After min games filter: {len(features)} players")
 
     # Split pre-1974 vs modern
     # pre_tracking = both stl and blk are null at peak
     pre_74_mask = (
-        features["peak7_stl_per75"].isna() &
-        features["peak7_blk_per75"].isna()
+        features["prime_stl_per75"].isna() &
+        features["prime_blk_per75"].isna()
     )
     pre_74_df  = features[pre_74_mask].copy()
     modern_df  = features[~pre_74_mask].copy()
