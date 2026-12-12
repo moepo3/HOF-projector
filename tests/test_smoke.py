@@ -169,6 +169,16 @@ def test_retro_finals_mvps_and_playoff_extremes(engine):
     assert f.loc["rosede01", "mvp_any"] == 1
 
 
+@needs_db
+def test_title_counts(engine):
+    f = pd.read_sql("SELECT player_id, rings, ring_equity FROM features", engine).set_index("player_id")
+    assert f.loc["russebi01", "rings"] == 11
+    assert f.loc["horryro01", "rings"] == 7
+    assert f.loc["thompkl01", "rings"] == 4
+    # a core piece but not the best player: much less equity per title than the leader
+    assert f.loc["thompkl01", "ring_equity"] < f.loc["curryst01", "ring_equity"] / 2
+
+
 @needs_out
 def test_era_variable_is_capped_for_active_players():
     import classifier

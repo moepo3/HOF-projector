@@ -160,9 +160,9 @@
       100
     ]
   ],
-  "hof_recall": 0.9084507042253521,
-  "hof_precision": 0.9485294117647058,
-  "hof_brier": 0.007316330871627099,
+  "hof_recall": 0.9154929577464789,
+  "hof_precision": 0.9285714285714286,
+  "hof_brier": 0.006948552842670381,
   "n_nba_merit_hof_scored": 142,
   "expected_vs_actual_inductees": [
     142.1,
@@ -171,51 +171,47 @@
   "_missed_hofers": [
     [
       "Calvin Murphy",
-      0.006
+      0.005
     ],
     [
       "Bill Bradley",
-      0.008
+      0.006
     ],
     [
       "Dick Barnett",
-      0.019
+      0.026
     ],
     [
       "Guy Rodgers",
-      0.039
-    ],
-    [
-      "K.C. Jones",
-      0.078
-    ],
-    [
-      "Michael Cooper",
-      0.131
+      0.028
     ],
     [
       "Charlie Scott",
-      0.201
+      0.155
+    ],
+    [
+      "Michael Cooper",
+      0.206
+    ],
+    [
+      "K.C. Jones",
+      0.295
     ],
     [
       "Jamaal Wilkes",
-      0.357
-    ],
-    [
-      "Frank Ramsey",
-      0.426
-    ],
-    [
-      "Bernard King",
-      0.453
+      0.427
     ],
     [
       "Earl Monroe",
-      0.467
+      0.433
+    ],
+    [
+      "Bernard King",
+      0.444
     ],
     [
       "David Thompson",
-      0.479
+      0.468
     ],
     [
       "Walter Davis",
@@ -225,35 +221,47 @@
   "_false_positives": [
     [
       "Larry Foust",
-      0.991
-    ],
-    [
-      "Horace Grant",
-      0.914
-    ],
-    [
-      "Bill Laimbeer",
-      0.717
+      0.992
     ],
     [
       "Larry Costello",
-      0.686
+      0.76
+    ],
+    [
+      "Horace Grant",
+      0.75
     ],
     [
       "Marques Johnson",
-      0.59
-    ],
-    [
-      "Jimmy Jones",
-      0.586
+      0.61
     ],
     [
       "Shawn Kemp",
-      0.57
+      0.578
+    ],
+    [
+      "Jimmy Jones",
+      0.577
+    ],
+    [
+      "Bill Laimbeer",
+      0.571
+    ],
+    [
+      "Tom Sanders",
+      0.546
+    ],
+    [
+      "Donnie Freeman",
+      0.53
+    ],
+    [
+      "Shawn Marion",
+      0.519
     ]
   ],
-  "active_expected_hofers": 32.2,
-  "active_p50_count": 22,
+  "active_expected_hofers": 32.9,
+  "active_p50_count": 25,
   "historical_hofers_active_per_season_1985_2000": 29.4,
   "historical_per_team_x30": 33.6,
   "bbref_active_expected": 20.4,
@@ -288,136 +296,136 @@
       1.0
     ],
     [
-      "Shai Gilgeous-Alexander",
-      1.0
-    ],
-    [
       "Anthony Davis",
       1.0
     ],
     [
+      "Shai Gilgeous-Alexander",
+      1.0
+    ],
+    [
       "Luka Don\u010di\u0107",
+      0.999
+    ],
+    [
+      "Damian Lillard",
       0.998
     ],
     [
       "Joel Embiid",
-      0.997
-    ],
-    [
-      "Damian Lillard",
-      0.997
+      0.998
     ],
     [
       "Paul George",
-      0.991
+      0.995
+    ],
+    [
+      "Kyrie Irving",
+      0.982
     ],
     [
       "Jayson Tatum",
       0.974
     ],
     [
-      "Kyrie Irving",
-      0.972
-    ],
-    [
       "Draymond Green",
-      0.966
+      0.961
     ],
     [
       "Karl-Anthony Towns",
-      0.903
+      0.895
     ],
     [
       "Donovan Mitchell",
-      0.851
+      0.878
     ],
     [
       "Rudy Gobert",
-      0.748
+      0.801
     ],
     [
       "Victor Wembanyama",
-      0.64
-    ],
-    [
-      "Jalen Brunson",
-      0.584
-    ],
-    [
-      "Jaylen Brown",
-      0.524
-    ],
-    [
-      "DeMar DeRozan",
-      0.484
-    ],
-    [
-      "Al Horford",
-      0.479
+      0.673
     ],
     [
       "Klay Thompson",
-      0.453
+      0.571
+    ],
+    [
+      "Jaylen Brown",
+      0.564
+    ],
+    [
+      "Al Horford",
+      0.55
+    ],
+    [
+      "Jalen Brunson",
+      0.537
+    ],
+    [
+      "DeMar DeRozan",
+      0.537
     ],
     [
       "Jalen Duren",
-      0.421
+      0.418
     ],
     [
       "Anthony Edwards",
-      0.371
+      0.367
     ],
     [
       "Cade Cunningham",
-      0.318
-    ],
-    [
-      "Alperen \u015eeng\u00fcn",
-      0.289
+      0.321
     ],
     [
       "Kon Knueppel",
-      0.268
+      0.304
     ],
     [
-      "Tyrese Maxey",
-      0.241
+      "Alperen \u015eeng\u00fcn",
+      0.281
     ],
     [
       "Donovan Clingan",
+      0.246
+    ],
+    [
+      "Tyrese Maxey",
+      0.244
+    ],
+    [
+      "Amen Thompson",
       0.222
     ],
     [
       "Devin Booker",
-      0.21
-    ],
-    [
-      "Cameron Boozer",
-      0.204
+      0.217
     ],
     [
       "Cooper Flagg",
-      0.204
+      0.215
     ],
     [
       "Scottie Barnes",
-      0.201
+      0.197
+    ],
+    [
+      "Cameron Boozer",
+      0.191
     ],
     [
       "Dylan Harper",
-      0.2
-    ],
-    [
-      "Amen Thompson",
-      0.19
-    ],
-    [
-      "Jrue Holiday",
-      0.189
+      0.185
     ],
     [
       "Chet Holmgren",
       0.18
+    ],
+    [
+      "Jrue Holiday",
+      0.174
     ]
   ]
 }

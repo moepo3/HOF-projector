@@ -2,6 +2,51 @@
 
 Each round lists what changed, why, and what it did to the scorecard. All metrics are out-of-fold unless noted. Rejected ideas are listed with their numbers, so nobody has to re-test them blind.
 
+## Round 3: titles as a core piece (December 2026)
+
+Prompted by Klay Thompson at 45%: four titles as a core piece of a dynasty, five All-Star games, third in career threes, and a defender whose box score is held down by playing next to Curry and Durant.
+
+### What the data says about him
+
+- Modern retirees with 5+ All-Star games: 14 of 16 inducted. With 5+ All-Star games **and** 2+ titles: all of them.
+- Klay's career value (53) is the lowest of that group. That's the sacrifice showing up in the stats.
+- Four titles gave him a `ring_equity` of only 0.36, because it pays per title by his share of team value, which was small next to Curry and Durant.
+
+### Added
+
+| Change | Why | Effect |
+|---|---|---|
+| `rings` (title count) in the HOF model, next to `ring_equity` | Voters credit being part of a dynasty, not just being its best player. `ring_equity` stays for the best-player credit, and stays in the ranking, which doesn't change. | Best variant on both scoring rules averaged over ten repeated CV splits: log loss 0.0294 to 0.0285, Brier 0.0076 to 0.0073. Single split: recall 0.908 to 0.915, precision 0.949 to 0.929 (Brier equal at three decimals). Klay 45% to 57%. Robert Horry (7 titles) 45% out-of-fold, Iguodala 44%, Horace Grant 75% (a new false positive). |
+| Titles drawn in the career simulation | So simulated careers carry a title count, not just ring equity. | Active expected HOFers 32.2 to 32.9 (historical 29-34). |
+
+### Tested and rejected
+
+All in `scripts/sensitivity.py` (`results/sensitivity_hof_ablation.csv`, with Klay's career-to-date probability under each variant).
+
+| Idea | Result | Why it was rejected |
+|---|---|---|
+| Core rings: titles as one of the champion's top 3 by playoff minutes (Klay: 4) | No gain; weight near zero; Klay goes down. | Once the title count is in, the minutes split adds nothing voters seem to use. |
+| All-time leaderboard position at retirement (pts, reb, ast, stl, blk, 3PM top-20) | No gain in Brier; Klay goes down. | Leaderboard compilers who aren't in (and early players high on short lists) offset Klay's 3PM rank. |
+| 5+ All-Star threshold flag | Klay to 67%, but worse than title count alone over ten CV splits (log loss 0.0288 vs 0.0285). | It reads well for Klay but doesn't generalize better. Adopting it would be tuning for one player. |
+| Square-root career value | No gain. | |
+
+### Accepted as known misses
+
+- **Derrick Rose** (~16%). The MVP flag stays heavy because every other MVP is in. If he isn't inducted, the model is right where the flag alone would be wrong.
+- **Early-era inductees with thin résumés** (Calvin Murphy, Dick Barnett, Guy Rodgers, K.C. Jones). The era term already says voters of that time were lenient; the model doesn't chase those picks.
+- **Karl Malone** ranks above his reputation as a compiler. Production models reward that.
+
+### Scorecard
+
+| | Round 2 | Round 3 |
+|---|---|---|
+| Ranking | unchanged | unchanged |
+| HOF recall / precision | 0.908 / 0.949 | 0.915 / 0.929 |
+| HOF Brier (single split / 10-split mean) | 0.0073 / 0.0076 | 0.0069 / 0.0073 |
+| HOF false positives (P >= 50%, not inducted) | 7 | 10 |
+| Active expected HOFers | 32.2 | 32.9 |
+| Backtest 1995 / 2000 / 2005 (expected vs actual) | 23.4/25, 27.9/31, 25.8/28 | 23.2/25, 28.0/31, 27.5/28 |
+
 ## Round 2: playoffs, Finals MVP, era (December 2026)
 
 Prompted by four problems with round 1's output:

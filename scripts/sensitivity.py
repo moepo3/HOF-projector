@@ -17,7 +17,10 @@ stand up to scrutiny, so each test changes one thing and reports what moves.
                            era-weighted All-Stars, sqrt career value), with
                            the fit and where key players land under each.
 4. HOF ablation            drop one feature at a time from the HOF model;
-                           out-of-fold recall / precision / Brier.
+                           out-of-fold recall / precision / Brier.  Also the
+                           candidate features that were tried and rejected,
+                           including round 3's dynasty-role-player ideas
+                           (core rings, all-time leaderboard, 5+ All-Stars).
 5. ABA-factor sensitivity  rebuild values with ABA_FACTOR in {0.7 .. 1.0}.
 6. Monte Carlo stability   active-player expected HOF count over 5 seeds.
 
@@ -63,7 +66,11 @@ def hof_oof(f, feats):
     cv = StratifiedKFold(5, shuffle=True, random_state=C.SEED)
     p = cross_val_predict(C.make_model(), X, y, cv=cv, method="predict_proba")[:, 1]
     called = p >= 0.5
-    return {"recall": called[y == 1].mean(), "precision": y[called].mean(), "brier": ((p - y) ** 2).mean()}
+    # Klay is still active, so he is not in the training set: report his
+    # career-to-date probability under each variant for reference
+    klay = C.make_model().fit(X, y).predict_proba(f.loc[f["player_id"] == "thompkl01", feats])[:, 1]
+    return {"recall": called[y == 1].mean(), "precision": y[called].mean(), "brier": ((p - y) ** 2).mean(),
+            "klay_to_date": klay[0] if len(klay) else np.nan}
 
 
 def test_ranking_ablation(f):
@@ -112,7 +119,43 @@ def test_hof_ablation(f):
     # the original era proxy: league size instead of (capped) mid-career year
     feats = [c if c != "era" else "league_teams" for c in C.FEATURES]
     rows.append({"dropped": "(era -> league_teams)", **hof_oof(f, feats)})
+    # round 3: ideas tried to capture role players on dynasties (Klay Thompson)
+    t = F.load_tables(engine)
+    g = f.set_index("player_id")
+    g["core_rings"] = core_rings(t).reindex(g.index).fillna(0)
+    g["leaderboard"] = leaderboard_at_retirement(t).reindex(g.index).fillna(0)
+    g["as5"] = (g["all_star"] >= 5).astype(float)
+    g = g.reset_index()
+    for add in ["core_rings", "leaderboard", "as5"]:
+        rows.append({"dropped": f"(+{add})", **hof_oof(g, C.FEATURES + [add])})
     return pd.DataFrame(rows)
+
+
+def core_rings(t) -> pd.Series:
+    """Titles won as one of the champion's top-3 players by playoff minutes."""
+    po = t["playoff_seasons"][["player_id", "season", "lg", "team", "mp"]]
+    c = po.merge(t["finals"][["season", "lg", "champ"]], left_on=["season", "lg", "team"],
+                 right_on=["season", "lg", "champ"])
+    c = c[c.groupby(["season", "lg"])["mp"].rank(ascending=False, method="min") <= 3]
+    return c.groupby("player_id").size()
+
+
+def leaderboard_at_retirement(t, n=20) -> pd.Series:
+    """Sum over pts/trb/ast/stl/blk/3PM of (n + 1 - all-time rank) / n, ranks
+    taken the season the player retired (top-n only)."""
+    stats = ["pts", "trb", "ast", "stl", "blk", "fg3"]
+    s = t["seasons"][["player_id", "season", "g"] + stats].copy()
+    for k in stats:
+        s[k] = s[k].fillna(0) * s["g"].fillna(0)
+    cum = s.groupby(["player_id", "season"])[stats].sum().reset_index().sort_values("season")
+    last = cum.groupby("player_id")["season"].max()
+    cum[stats] = cum.groupby("player_id")[stats].cumsum()
+    out = []
+    for yr in sorted(cum["season"].unique()):
+        ranks = cum[cum["season"] <= yr].groupby("player_id")[stats].last().rank(ascending=False, method="min")
+        out.append(ranks.loc[ranks.index.intersection(last[last == yr].index)])
+    rk = pd.concat(out)
+    return ((n + 1 - rk).clip(lower=0) / n).sum(axis=1)
 
 
 def test_aba_factor(f_base):
