@@ -20,23 +20,23 @@ Scored by `src/evaluate.py`. All Hall of Fame numbers are **out-of-fold**: each 
 | | NBA 75 team inside our top 100 | 86.8% | 90.8% | **89.5%** |
 | | Median absolute rank error | 15 | 6.5 | **6** |
 | Does it recognise Hall of Famers? | Recall (NBA-merit inductees at P >= 50%) | 75.2% (in-sample) | 90.8% | **91.5%** |
-| | Precision | 97.2% (in-sample) | 92.1% | **92.9%** |
-| | Brier score | 0.024 | 0.0083 | **0.0069** |
+| | Precision | 97.2% (in-sample) | 92.1% | **91.5%** |
+| | Brier score | 0.024 | 0.0083 | **0.0079** |
 | | Expected vs actual inductees | 116 vs 141 | 142.3 vs 142 | **142.1 vs 142** |
-| Is the active-player count reasonable? | Expected future HOFers among active players | 13.6 | 33.7 | **32.9** |
-| | Active players at P >= 50% | 11 | 22 | **25** |
+| Is the active-player count reasonable? | Expected future HOFers among active players | 13.6 | 33.7 | **39.7** |
+| | Active players at P >= 50% | 11 | 22 | **27** |
 
-**The target for active players** comes from history. In 1985-2000, seasons whose players' careers are all decided, an average of **29.4** eventual (NBA-merit) Hall of Famers were active. Scaled per team to today's 30 teams, that's **33.6**. Basketball-Reference's own model gives 20.4, but it doesn't project careers forward, so it undercounts young players by design.
+**The target for active players** comes from history. In 1985-2000, seasons whose players' careers are all decided, an average of **29.4** eventual (NBA-merit) Hall of Famers were active. Scaled per team to today's 30 teams, that's **33.6**. That's a floor: the 1985-2000 cohort is still collecting late inductions (Michael Cooper, retired 1990, got in in 2024). Basketball-Reference's own model gives 20.4, but it doesn't project careers forward, so it undercounts young players by design.
 
 **Backtest of the projection:** freeze the data at the end of a past season, project everyone active, and compare with what happened.
 
 | As of | Expected HOFers among actives | Actually inducted |
 |---|---|---|
-| 1995 | 23.2 | 25 |
-| 2000 | 28.0 | 31 |
-| 2005 | 26.1 (decided players only) | 28 |
+| 1995 | 25.0 | 25 |
+| 2000 | 30.8 | 31 |
+| 2005 | 29.9 (decided players only) | 28 |
 
-It runs 5-10% conservative, so today's 32.9 is more likely low than high.
+Rounds 2-3, with the era term, ran 7-10% short on all three. Without it the backtest is within about 2 of the truth each time.
 
 Curated outputs are in `results/`: `alltime_ranking_top250.csv`, `hof_active_players.csv`, `hof_retired_players.csv`, `evaluation.json`, model weights, the backtest and the sensitivity tables.
 
@@ -80,7 +80,6 @@ Box Plus/Minus and VORP start in 1973-74. The original code set everything earli
 | `ring_equity` | Per title, his share of his team's value that season, summed. The best player on a champion gets ~0.3; the 9th man gets ~0.02. |
 | `finals_mvp` | Finals MVPs. Official from 1969 (NBA) and 1968 (ABA Playoffs MVP). Earlier titles get a retroactive one worth 0.6 (see below). |
 | `po_ws_excess` | Did he play better or worse in the playoffs than in the regular season? Measured in wins (details below). |
-| `era` | Mid-career year, capped. Used only by the HOF model to describe how the Hall's bar moved. |
 
 ABA honours carry the same 0.8 discount as ABA production.
 
@@ -117,25 +116,24 @@ Active players are ranked on their career so far.
 
 ### 4. Hall of Fame probability (`classifier.py`)
 
-A logistic regression on `career_value, all_star, all_league_score, all_def_score, rings, ring_equity, finals_mvp, mvp_any, era`.
+A logistic regression on `career_value, all_star, all_league_score, all_def_score, rings, ring_equity, finals_mvp, mvp_any`.
 
 | Feature | Coefficient per SD |
 |---|---|
-| all_star | 1.97 |
-| career_value | 1.30 |
-| all_league_score | 1.08 |
-| era | -0.92 |
-| rings | 0.58 |
-| ring_equity | 0.49 |
-| mvp_any | 0.41 |
-| finals_mvp | 0.39 |
-| all_def_score | 0.31 |
+| all_star | 2.22 |
+| all_league_score | 1.07 |
+| career_value | 0.89 |
+| rings | 0.64 |
+| finals_mvp | 0.50 |
+| ring_equity | 0.48 |
+| mvp_any | 0.40 |
+| all_def_score | 0.28 |
 
 - **Labels:** inductees from Basketball-Reference's HOF table through the Class of 2026. Fourteen inductees whose induction rests mainly on non-NBA careers (international, college or contributor credentials: Sabonis, Petrovic, Yao, Marciulionis, Divac, Kukoc, Sampson, Cooper, Clifton and others, each with a reason in `ingest.NON_NBA_MERIT_HOF`) are left out of training and scoring.
 - **Training set:** players whose case is decided, meaning retired 2019 or earlier or already inducted, with 100+ games.
 - **Why logistic regression:** out-of-fold, it matches gradient boosting on recall and beats it on precision and Brier, and it's calibrated by construction (142.1 expected vs 142 actual inductees).
-- **`rings` (title count) next to `ring_equity`:** the ranking credits the best player on a champion, which is what `ring_equity` measures. Hall voters also credit being a core piece of a dynasty: every modern retiree with 5+ All-Star games and 2+ titles is in. With `ring_equity` alone, Klay Thompson's four titles counted for 0.36. Adding the plain count is the best variant on both scoring rules averaged over ten CV splits (Brier 0.0076 to 0.0073, log loss 0.0294 to 0.0285). Klay goes from 45% to 57%. Bench ring collectors stay out (Robert Horry, 7 titles: 45% out-of-fold). The cost is Horace Grant (75% out-of-fold, not inducted).
-- **`era`, and why it's negative.** For the same accolades, players from early eras were inducted far more often. Players with 3-4 All-Star games were inducted 55% of the time if they retired by 1970, and 6% if they retired 2001-19. That's despite a 1960 All-Star being a far less exclusive honour. So the coefficient describes Hall voters, who were more generous to the early eras, not the value of a modern All-Star. Active players face today's voters, so the variable is capped at the latest era with inducted players (mid-career 2013.5) and never extrapolated. Round 1 used league size for this, with the wrong explanation; mid-career year fits better and says what's actually happening.
+- **`rings` (title count) next to `ring_equity`:** the ranking credits the best player on a champion, which is what `ring_equity` measures. Hall voters also credit being a core piece of a dynasty: every modern retiree with 5+ All-Star games and 2+ titles is in. With `ring_equity` alone, Klay Thompson's four titles counted for 0.36. Adding the plain count is the best variant on both scoring rules averaged over ten CV splits (Brier 0.0076 to 0.0073, log loss 0.0294 to 0.0285, measured in round 3 with the era term in).
+- **No era term, and why.** Rounds 2-3 had a negative weight on mid-career year, explained as voters being more generous to early eras. That mixed up generosity with time. Inductees who retired in the 1950s-90s often got in 20-40 years later (a third of 1970s-80s inductees waited 30+ years). 2010s retirees have had at most 16 years, so the model was reading "not in yet" as "no". Given every era the same clock (inducted within 10/15/20/25 years of retiring), the era weight is +0.37 / +0.29 / +0.11 / -0.11: no early-era leniency, and modern borderline players actually get in faster. Without the term, the model is calibrated decade by decade (it expects about 6 more inductions from 2000s-2010s retirees, mostly Marion, Kemp and Jermaine O'Neal types). The backtest goes from 7-10% short to nearly exact. Out-of-fold Brier against today's labels gets worse (0.0069 to 0.0079), because today's labels count every pending case as a miss.
 - **`mvp_any`:** all 33 MVP winners whose careers are decided are in the Hall. A yes/no flag captures "one MVP is a ticket in"; vote share doesn't. Honest note: on the out-of-fold metrics it's a wash (without it, recall is 0.930 instead of 0.908, Brier the same). It's kept because the 33-for-33 record is the strongest regularity in the data and the flag is what lets the model see it (Bill Walton 68% to 99%).
 - **`all_def_score`:** the best Brier of any variant, and the one feature that sees Dennis Rodman (61% to 93%) while lowering Robert Horry (56% to under 40%) and Shawn Marion.
 - **Finals MVP** is neutral on the metrics in this model (dropping it changes nothing at three decimals). It's kept for consistency with the ranking and because a Finals MVP is, on its face, a Hall-level honour.
@@ -150,7 +148,7 @@ Each active player's career is finished 1,000 times, and his HOF probability is 
 - **Accolades per simulated season** (trained on 2000-2026): All-Star (logistic), All-League tier (multinomial), MVP win (isotonic, drawn), title (isotonic, drawn, with its ring equity), MVP share, Finals MVP and All-Defense (isotonic in value).
 - **Rookies** (first season 2026-27) are seeded from their current pace, scaled to 82 games and shrunk 50% toward the average rookie season.
 
-Monte Carlo noise is negligible: five seeds give 32.7-32.9 expected HOFers.
+Monte Carlo noise is negligible: five seeds give 39.4-39.7 expected HOFers.
 
 ---
 
@@ -166,9 +164,9 @@ Monte Carlo noise is negligible: five seeds give 32.7-32.9 expected HOFers.
 - **Narrative and peak-only careers:** Bill Walton (151st in the ranking, though 99% for the Hall), Pete Maravich, Earl Monroe, Bernard King.
 - **Defense in the ranking:** Rodman (176th). All-Defensive teams and DPOY voting lower the ranking fit, so they're in the HOF model only.
 - **The 1950s and ABA** still sit high in the ranking (Schayes 32nd vs 77th, plus Mel Daniels, Connie Hawkins and others who aren't on the consensus list).
-- **Derrick Rose** comes out at ~16% for the Hall despite the 33-for-33 MVP record: he has the thinnest résumé of any MVP. If he isn't inducted, the model is right where the MVP record alone would be wrong. The MVP flag stays heavy because every other MVP is in.
-- **Klay Thompson** (57%) is the clearest case of a player the box score underrates: a lower-usage third option and a defender on a dynasty. Every attempt to capture that directly (titles as a top-3 player, all-time three-point rank, a 5+ All-Star threshold) failed to improve the fit, so the model stops at the evidence. See the changelog.
-- **Early-era inductees with thin résumés** (Calvin Murphy, Dick Barnett, K.C. Jones and others) are misses on purpose: the model scores careers, and voters of that era were more lenient than its own numbers support.
+- **Derrick Rose** comes out at 51%: the 33-for-33 MVP record against the thinnest résumé of any MVP. A coin flip is the honest number. With the era term he was 16%, but only because the term marked down every modern player.
+- **Borderline modern players moved up** once the era penalty went: Klay Thompson 92%, Jaylen Brown 92%, Kevin Love 80%, Andre Iguodala 78%, Al Horford 79%. Those are the model's honest reading of how earlier eras' voters treated the same résumés. If today's voters turn out to be stricter, these are the numbers that will be too high.
+- **Early-era inductees with thin résumés** (Calvin Murphy, Dick Barnett, K.C. Jones and others) are misses on purpose: the model scores careers, and a few inductions from the 1950s-60s were more lenient than the numbers support (those decades run 1-2 inductees above the model).
 - **Karl Malone** is a compiler. His statistical case overstates how he's viewed, and that's accepted in a model built on production.
 - **Non-playing credentials:** Bill Bradley.
 

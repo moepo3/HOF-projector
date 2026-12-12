@@ -21,8 +21,10 @@ stand up to scrutiny, so each test changes one thing and reports what moves.
                            candidate features that were tried and rejected,
                            including round 3's dynasty-role-player ideas
                            (core rings, all-time leaderboard, 5+ All-Stars).
-5. ABA-factor sensitivity  rebuild values with ABA_FACTOR in {0.7 .. 1.0}.
-6. Monte Carlo stability   active-player expected HOF count over 5 seeds.
+5. Era, fixed horizon     the era term refit on "inducted within K years"
+                           labels, so every era gets the same clock.
+6. ABA-factor sensitivity  rebuild values with ABA_FACTOR in {0.7 .. 1.0}.
+7. Monte Carlo stability   active-player expected HOF count over 5 seeds.
 
 Results are written to data/processed/sensitivity_*.csv and printed.
 
@@ -117,8 +119,10 @@ def test_hof_ablation(f):
     for add in ["mvp_share", "peak5_value", "dpoy_share", "po_ws", "po_ws_excess"]:
         rows.append({"dropped": f"(+{add})", **hof_oof(f, C.FEATURES + [add])})
     # the original era proxy: league size instead of (capped) mid-career year
-    feats = [c if c != "era" else "league_teams" for c in C.FEATURES]
-    rows.append({"dropped": "(era -> league_teams)", **hof_oof(f, feats)})
+    rows.append({"dropped": "(+league_teams)", **hof_oof(f, C.FEATURES + ["league_teams"])})
+    # round 4: the era term, removed because it mostly measured how long each
+    # era has had to be inducted (see test_era_fixed_horizon)
+    rows.append({"dropped": "(+era)", **hof_oof(f, C.FEATURES + ["era"])})
     # round 3: ideas tried to capture role players on dynasties (Klay Thompson)
     t = F.load_tables(engine)
     g = f.set_index("player_id")
@@ -156,6 +160,30 @@ def leaderboard_at_retirement(t, n=20) -> pd.Series:
         out.append(ranks.loc[ranks.index.intersection(last[last == yr].index)])
     rk = pd.concat(out)
     return ((n + 1 - rk).clip(lower=0) / n).sum(axis=1)
+
+
+def test_era_fixed_horizon(f):
+    """Is the old-era 'leniency' real, or just time?  Refit the HOF model
+    with an era term on a fixed-horizon label (inducted within K years of
+    retiring, using only players retired at least K years ago), so every era
+    gets the same clock.  Also: share of inductees in by K years, by
+    retirement decade."""
+    d = C.training_set(f)
+    rows = []
+    for k in (None, 10, 15, 20, 25):
+        sub = d if k is None else d[d["last_season"] <= LAST_COMPLETE_SEASON - k]
+        y = sub["nba_merit_hof"] if k is None else \
+            ((sub["nba_merit_hof"] == 1) & (sub["hof_year"] - sub["last_season"] <= k)).astype(int)
+        m = C.make_model().fit(sub[C.FEATURES + ["era"]], y)
+        rows.append({"label": "eventual (as of today)" if k is None else f"inducted within {k}y",
+                     "players": len(sub), "inductees": int(y.sum()), "era_coef_per_sd": m[-1].coef_[0][-1]})
+    out = pd.DataFrame(rows)
+    h = d[d["nba_merit_hof"] == 1].assign(wait=lambda x: x["hof_year"] - x["last_season"],
+                                          decade=lambda x: (x["last_season"] // 10 * 10).clip(lower=1950))
+    waits = h.groupby("decade")["wait"].agg(inductees="size", median_wait="median",
+                                            share_after_20y=lambda w: (w > 20).mean()).reset_index()
+    print("\nwait from retirement to induction, by retirement decade:\n", waits.round(2).to_string(index=False))
+    return out
 
 
 def test_aba_factor(f_base):
@@ -283,6 +311,7 @@ def main():
                      ("consensus_noise", test_consensus_noise),
                      ("rejected_ideas", test_rejected_ideas),
                      ("hof_ablation", test_hof_ablation),
+                     ("era_fixed_horizon", test_era_fixed_horizon),
                      ("aba_factor", test_aba_factor),
                      ("mc_stability", test_mc_stability)]:
         out = fn(f)

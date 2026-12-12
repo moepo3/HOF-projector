@@ -5,10 +5,10 @@ Hall of Fame probability model.
 
 Model
 -----
-Logistic regression on nine standardized career features:
+Logistic regression on eight standardized career features:
 
     career_value, all_star, all_league_score, all_def_score, rings,
-    ring_equity, finals_mvp, mvp_any, era
+    ring_equity, finals_mvp, mvp_any
 
 rings          Title count.  Added in round 3.  ring_equity (his share of
                team value per title) is right for the ranking, where the
@@ -16,8 +16,8 @@ rings          Title count.  Added in round 3.  ring_equity (his share of
                also credit being a core piece of a dynasty: of the modern
                retirees with 5+ All-Star games and 2+ titles, every one is
                in.  ring_equity alone gave Klay Thompson 0.36 for four
-               titles.  Adding the plain count is the best variant on both
-               scoring rules over ten repeated CV splits (log loss 0.0294 ->
+               titles.  Adding the plain count was the best variant (measured
+               with the era term still in) on both scoring rules over ten repeated CV splits (log loss 0.0294 ->
                0.0285, Brier 0.0076 -> 0.0073); Klay 45% -> 57%, while bench
                ring collectors stay out (Robert Horry, 7 titles, 45% OOF;
                Horace Grant 75% OOF is the cost).  Tried and rejected for the
@@ -37,25 +37,27 @@ mvp_any        1 if he ever won MVP.  All 33 MVP winners whose careers are
                version doesn't capture "one MVP is a ticket in"; the flag
                does, and it ties the version without it on out-of-fold
                metrics (Brier 0.0076 vs 0.0077) while fixing Bill Walton
-               (0.62 -> 0.97).  Derrick Rose still comes out at ~16%, far
-               below the 33-for-33 record: his other numbers are the
-               thinnest of any MVP.  He has not been inducted, and if he
-               never is, this is the model being right where the flag alone
-               would be wrong.
-era            Mid-career year, capped at the latest mid-career year of an
-               inducted training player (~2013.5) so it never extrapolates.
-               Its weight is negative, and it describes Hall voters, not
-               players: from the same All-Star count, players whose careers
-               ended by 1970 were inducted far more often (3-4 All-Star
-               games: 55% then vs 6% for 2001-19 retirees), even though a
-               1960 All-Star was a top-27% rotation player and a 2020 one is
-               top-7%.  The Hall was simply more generous to its early eras.
-               Since active players will face today's voters, they're scored
-               at the capped, modern end.  The first version used league
-               size (teams) as this variable, with the wrong explanation
-               ("All-Stars are worth less in a bigger league"); mid-career
-               year fits better (recall 0.908 -> 0.923 with the other round-2
-               changes) and says what is actually going on.
+               (0.62 -> 0.97).  Derrick Rose comes out at ~51%: the MVP
+               record against the thinnest other numbers of any MVP.  (He
+               was ~16% while the era term was in, which marked down every
+               modern player.)
+
+No era term (removed in round 4).  Rounds 2-3 had a negative weight on
+mid-career year, read as "Hall voters were more generous to early eras".
+That reading confused generosity with time.  Inductees from the 1950s-90s
+often got in 20-40 years after retiring (median wait 13 years for 1970s
+retirees, a third of 1970s-80s inductees after 30+ years); 2010s retirees
+have had at most 16 years.  On a fixed clock the effect disappears: refit
+on "inducted within K years of retiring" (only players retired K+ years
+ago), the era weight is +0.37 at 10 years, +0.29 at 15, +0.11 at 20 and
+-0.11 at 25.  Given the same time, early players were not inducted more
+often; modern borderline players are actually inducted faster.  Dropping
+the term costs out-of-fold Brier against today's labels (0.0069 -> 0.0079),
+but those labels are the problem: a recent retiree who is not in yet is
+scored as a "no".  The backtest, which is the independent check, goes from
+7-10% short to nearly exact (1995: 23.2 -> 25.0 vs 25 inducted; 2000: 28.0
+-> 30.8 vs 31; 2005: 26.1 -> 29.9 vs 28).  era_cap / add_era are kept for
+that comparison (scripts/sensitivity.py, test_era_fixed_horizon).
 
 MVP vote share was removed after an ablation (it made the model worse once
 the other accolades were in).  Playoff statistics (po_ws, po_ws_excess) were
@@ -68,7 +70,7 @@ same players, it is as accurate (gradient boosting: recall 0.89 / precision
 0.91 / Brier 0.011; LR: 0.91 / 0.92 / 0.008) and it is calibrated by
 construction: its probabilities sum to the actual number of inductees, so
 "35%" means something.  It is also explainable: every prediction is a weighted
-sum of nine numbers whose weights are printed below.  The original ensemble
+sum of eight numbers whose weights are printed below.  The original ensemble
 then layered hand-set floors and ceilings on top ("composite > 100 shows at
 least 80%", "backend >= 280 shows 100%", "marginal careers capped at 5%"),
 which overrode the model wherever it disagreed with the author.  Those are gone.
@@ -116,7 +118,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s  %(levelname)s  %(me
 log = logging.getLogger(__name__)
 
 FEATURES  = ["career_value", "all_star", "all_league_score", "all_def_score", "rings", "ring_equity",
-             "era", "finals_mvp", "mvp_any"]
+             "finals_mvp", "mvp_any"]
 MIN_GAMES = 100
 C_REG     = 1.0
 SEED      = 0

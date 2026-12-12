@@ -2,6 +2,50 @@
 
 Each round lists what changed, why, and what it did to the scorecard. All metrics are out-of-fold unless noted. Rejected ideas are listed with their numbers, so nobody has to re-test them blind.
 
+## Round 4: the era term was measuring time, not voters (December 2026)
+
+Prompted by a question: old players have had decades for their cases to close, while recent retirees haven't. Is the "lenient early voters" effect just that?
+
+### What the data says
+
+- **Late inductions are common for every era that's had time for them.** Share of inductees who got in 20+ years after retiring: 1950s 64%, 1960s 44%, 1970s 37%, 1980s 35%, 1990s 26%. 2000s and 2010s retirees haven't had 20 years yet, so their share is 0 by construction.
+- **On a fixed clock, the early-era advantage disappears.** Refit with the label "inducted within K years of retiring" (only players retired K+ years ago):
+
+| Label | Era weight per SD |
+|---|---|
+| Eventually inducted, as of today | -0.92 |
+| Within 10 years | +0.37 |
+| Within 15 years | +0.29 |
+| Within 20 years | +0.11 |
+| Within 25 years | -0.11 |
+
+  Given the same amount of time, early players weren't inducted more often. Modern borderline players get in faster. (One caveat in the other direction: the Hall only opened in 1959, which mechanically lengthens 1950s waits.)
+- **Without the term, the model is calibrated decade by decade.** Expected vs actual inductees by retirement decade (5x repeated out-of-fold): 1970s 27.8 vs 30, 1980s 24.2 vs 26, 1990s 19.6 vs 19, 2000s 20.6 vs 17, 2010s 22.1 vs 20. The roughly 6 "extra" for 2000s-2010s retirees are pending cases (Shawn Marion, Shawn Kemp, Jermaine O'Neal, Horace Grant). The 1950s-60s run 1-2 above the model, a small real early-era bump.
+- **Flattening the era term after an early cutoff (1965-1985) instead of removing it** changes almost nothing for active players (37.6-39.3 expected). The penalty on modern players came from carrying the slope to the present.
+
+### Changed
+
+| Change | Effect |
+|---|---|
+| `era` removed from the HOF model (`era_cap` / `add_era` kept for the comparison in `scripts/sensitivity.py`, `test_era_fixed_horizon`) | Backtest: 1995 23.2 to 25.0 (actual 25), 2000 28.0 to 30.8 (31), 2005 26.1 to 29.9 (28). Active expected HOFers 32.9 to 39.7. Out-of-fold Brier against today's labels 0.0069 to 0.0079, and precision 0.929 to 0.915: those labels score every pending case as a miss, which is the bias being removed. |
+
+### Players who moved
+
+Klay Thompson 57% to 92%, Jaylen Brown 56% to 92%, DeMar DeRozan 54% to 83%, Kevin Love 47% to 80%, Andre Iguodala 44% to 78%, Derrick Rose 16% to 51%. Robert Horry 45% to 70% out-of-fold, Horace Grant 75% to 81%.
+
+Rose and Iguodala are the uncomfortable ones. The model has no era term to hold them down now, so their numbers say how earlier voters treated an MVP with a thin résumé, and a Finals MVP with four titles. If modern voters really are stricter, these are where it will show, and the model can't know that yet: no modern borderline case has had 25 years to close.
+
+Also tried and not adopted: weighting recent not-yet-inducted retirees as partly pending, using the 1975-95 wait distribution. It's more principled on paper but assumes future committees catch up at the old rate. It pushed Horry to 73% and Grant to 88%, and active expected to 41.9.
+
+### Scorecard
+
+| | Round 3 | Round 4 |
+|---|---|---|
+| HOF recall / precision (vs today's labels) | 0.915 / 0.929 | 0.915 / 0.915 |
+| HOF Brier (vs today's labels) | 0.0069 | 0.0079 |
+| Backtest 1995 / 2000 / 2005 (expected vs actual) | 23.2/25, 28.0/31, 26.1/28 | 25.0/25, 30.8/31, 29.9/28 |
+| Active expected HOFers (at >= 50%) | 32.9 (25) | 39.7 (27) |
+
 ## Round 3: titles as a core piece (December 2026)
 
 Prompted by Klay Thompson at 45%: four titles as a core piece of a dynasty, five All-Star games, third in career threes, and a defender whose box score is held down by playing next to Curry and Durant.
