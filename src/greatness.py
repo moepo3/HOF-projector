@@ -7,7 +7,7 @@ the greatest players ever is a list of what has happened).
 
 Model
 -----
-greatness_score = w . z(features), a weighted sum of seven standardized
+greatness_score = w . z(features), a weighted sum of eight standardized
 components:
 
     career_value      total production (value.py), the longevity term
@@ -20,6 +20,8 @@ components:
     finals_mvp        how often he was the best player on the biggest stage
     po_ws_excess      how much better (or worse) he played in the playoffs
                       than in the regular season, in wins (features.py)
+    po_ws             total playoff win shares (ABA x0.8): how much he did
+                      in the postseason, over how many deep runs
 
 Finals MVP and playoff performance were added after the first version
 showed long-career "compilers" (Karl Malone 11th vs a consensus 24th) and
@@ -42,6 +44,21 @@ All-League and MVP voting are in, peak production adds nothing out of sample
 and its fitted weight went to zero or negative.  Accolades are, in effect, the
 peak measure contemporaries voted on.
 
+Round 5: the target became a real average of published lists
+(scripts/build_consensus.py) and the SportsEdTV "Peak Supremacy" model's
+categories were tested as features against it (peak dominance, dominance
+relative to contemporaries, longevity, analytics profile, opportunity-
+adjusted titles).  Only its postseason-dominance piece helped: total
+playoff win shares, better on 12 of 12 fold splits (Spearman 0.848 ->
+0.859), with top-25 and top-100 overlap unchanged.  Its weight comes
+largely out of career_value's, so playoff production now carries part of
+what regular-season longevity used to.  Career BPM (its analytics piece)
+added a further 0.009 of Spearman but cost 3 places of top-25 overlap, and
+the model is trained to get the top right, so it was left out.  Peak
+production, top-1/3/5/10-in-league seasons and seasons at a good level all
+got negative weights once MVP voting and All-NBA were in: voting already is
+the peak measure.
+
 How the weights are chosen
 --------------------------
 The weights are learned from expert opinion instead of being hand-set: a
@@ -58,7 +75,7 @@ or a consensus rank (roughly 480 players).
 Learning from the list we are graded on invites overfitting, so the reported
 metrics are out-of-fold: players are split into 5 folds, and each fold is
 ranked by weights learned without it.  The final weights (fit on everyone)
-are reported in data/processed/greatness_weights.csv.  With only seven
+are reported in data/processed/greatness_weights.csv.  With only eight
 weights for ~480 players and ~30,000 pairs, there is little room to overfit;
 out-of-fold and in-sample Spearman differ by about 0.01.
 
@@ -81,7 +98,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s  %(levelname)s  %(me
 log = logging.getLogger(__name__)
 
 FEATURES  = ["career_value", "all_star", "all_league_score", "mvp_share", "ring_equity",
-             "finals_mvp", "po_ws_excess"]
+             "finals_mvp", "po_ws_excess", "po_ws"]
 POOL_MIN_VALUE = 40      # ~ the 85th percentile of 400+ game careers
 UNLISTED_RANK  = 150     # tied group below the consensus list
 N_FOLDS        = 5

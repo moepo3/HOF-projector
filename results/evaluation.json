@@ -1,163 +1,143 @@
 {
-  "spearman_top100": 0.9229162916291629,
-  "overlap_top10": 1.0,
+  "spearman_top100": 0.875055505550555,
+  "overlap_top10": 0.9,
   "overlap_top25": 0.92,
-  "overlap_top50": 0.88,
-  "overlap_top100": 0.83,
-  "nba75_in_top100": 0.8947368421052632,
-  "median_abs_rank_error": 6.0,
+  "overlap_top50": 0.92,
+  "overlap_top100": 0.88,
+  "nba75_in_top100": 0.881578947368421,
+  "median_abs_rank_error": 7.5,
   "_biggest_underrated": [
-    [
-      "Dennis Rodman",
-      72,
-      176
-    ],
-    [
-      "Pete Maravich",
-      94,
-      190
-    ],
-    [
-      "Bill Walton",
-      57,
-      151
-    ],
     [
       "Earl Monroe",
       83,
-      177
+      184
     ],
     [
-      "Klay Thompson",
-      97,
-      163
+      "Pete Maravich",
+      99,
+      189
     ],
     [
-      "Nate Thurmond",
-      60,
-      111
+      "Dennis Rodman",
+      67,
+      154
     ],
     [
-      "Manu Gin\u00f3bili",
-      76,
-      123
+      "Bill Walton",
+      39,
+      124
     ],
     [
       "Bernard King",
-      91,
+      85,
+      148
+    ],
+    [
+      "Klay Thompson",
+      90,
+      143
+    ],
+    [
+      "Nate Thurmond",
+      81,
       132
+    ],
+    [
+      "Dave DeBusschere",
+      75,
+      125
     ]
   ],
   "_biggest_overrated": [
     [
       "Dolph Schayes",
-      77,
-      32
-    ],
-    [
-      "Paul Arizin",
-      81,
-      48
-    ],
-    [
-      "Chris Bosh",
-      95,
-      69
+      76,
+      34
     ],
     [
       "Artis Gilmore",
-      63,
-      38
+      82,
+      41
     ],
     [
-      "Anthony Davis",
-      65,
-      45
+      "Paul Arizin",
+      86,
+      55
+    ],
+    [
+      "Bill Sharman",
+      94,
+      63
+    ],
+    [
+      "Chauncey Billups",
+      95,
+      64
+    ],
+    [
+      "Robert Parish",
+      84,
+      62
     ],
     [
       "James Harden",
-      34,
+      40,
       21
     ],
     [
-      "Karl Malone",
-      24,
-      13
-    ],
-    [
-      "Rick Barry",
-      40,
-      29
+      "George Gervin",
+      64,
+      47
     ]
   ],
   "_in_our_top100_not_consensus": [
     [
       "Mel Daniels",
-      54
+      53
     ],
     [
       "Connie Hawkins",
       60
     ],
     [
-      "Bill Sharman",
-      64
-    ],
-    [
-      "Bob Lanier",
-      71
-    ],
-    [
-      "Paul George",
-      73
-    ],
-    [
-      "Vern Mikkelsen",
-      75
-    ],
-    [
-      "Chauncey Billups",
+      "Roger Brown",
       76
     ],
     [
-      "Dan Issel",
-      82
-    ],
-    [
-      "Grant Hill",
-      84
-    ],
-    [
-      "Tom Heinsohn",
-      88
-    ],
-    [
-      "Neil Johnston",
-      90
-    ],
-    [
-      "Ed Macauley",
-      91
-    ],
-    [
       "Zelmo Beaty",
-      92
+      77
     ],
     [
-      "Joe Dumars",
-      95
-    ],
-    [
-      "Cliff Hagan",
-      96
-    ],
-    [
-      "Roger Brown",
-      97
+      "Vern Mikkelsen",
+      79
     ],
     [
       "George McGinnis",
-      100
+      82
+    ],
+    [
+      "Tom Heinsohn",
+      84
+    ],
+    [
+      "Dan Issel",
+      85
+    ],
+    [
+      "Jo Jo White",
+      90
+    ],
+    [
+      "Cliff Hagan",
+      91
+    ],
+    [
+      "Bob Lanier",
+      94
+    ],
+    [
+      "Neil Johnston",
+      99
     ]
   ],
   "hof_recall": 0.9154929577464789,

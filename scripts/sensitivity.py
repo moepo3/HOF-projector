@@ -14,7 +14,9 @@ stand up to scrutiny, so each test changes one thing and reports what moves.
                            list, noise would wreck it.
 3. Rejected ideas          features tried for the ranking and not adopted
                            (expected-title penalty, rebounding dominance,
-                           era-weighted All-Stars, sqrt career value), with
+                           era-weighted All-Stars, sqrt career value, and
+                           round 5's SportsEdTV-style peak, dominance-vs-
+                           contemporaries, longevity and BPM measures), with
                            the fit and where key players land under each.
 4. HOF ablation            drop one feature at a time from the HOF model;
                            out-of-fold recall / precision / Brier.  Also the
@@ -93,6 +95,10 @@ def test_consensus_noise(f, n=20, sd=8.0):
     base_pool, _, w0, mu, sdv = G.fit(f)
     base_score = ((f[G.FEATURES] - mu) / sdv).values @ w0
     base_top = set(f.assign(s=base_score).nlargest(100, "s")["player_id"])
+    # rank agreement is measured on the ranked pool (~480 players with 40+
+    # career value or a consensus rank), not the ~5,000 fringe players whose
+    # order is noise either way
+    inpool = f["player_id"].isin(base_pool["player_id"]).values
     rng = np.random.default_rng(1)
     rows = []
     for i in range(n):
@@ -106,7 +112,8 @@ def test_consensus_noise(f, n=20, sd=8.0):
         orig = ranking_metrics(f.assign(greatness_score=score), f[["player_id", "name", "career_value"]])
         rows.append({"run": i, "top100_unchanged": len(top & base_top) / 100,
                      "spearman_vs_original_list": orig["spearman_top100"],
-                     "rank_corr_with_unperturbed_model": spearmanr(score, base_score).statistic})
+                     "rank_corr_with_unperturbed_model": spearmanr(score[inpool], base_score[inpool]).statistic,
+                     "career_value_weight": w[0], "po_ws_weight": w[-1]})
     return pd.DataFrame(rows)
 
 
@@ -273,9 +280,31 @@ def era_weighted_accolades(t, alpha=0.5) -> pd.DataFrame:
                                    + 0.25 * cnt.get("All_League_3", 0)})
 
 
+def contemporaries_and_analytics(t) -> pd.DataFrame:
+    """SportsEdTV-style candidates (round 5): seasons as a top-1/top-5 player
+    in his league by season value (dominance relative to contemporaries),
+    seasons at a top-50 level (longevity of quality), and career BPM shrunk
+    toward replacement (-2) by 5,000 minutes (analytics profile)."""
+    s = t["seasons"][["player_id", "season", "lg", "season_value", "mp_total", "bpm_full"]]
+    ss = s.groupby(["player_id", "season", "lg"], as_index=False)["season_value"].sum()
+    ss["lgrank"] = ss.groupby(["season", "lg"])["season_value"].rank(ascending=False, method="min")
+    w = np.where(ss["lg"] == "ABA", V.ABA_FACTOR, 1.0)
+    out = pd.DataFrame({"top1_seasons": pd.Series(w * (ss["lgrank"] == 1)).groupby(ss["player_id"]).sum(),
+                        "top5_seasons": pd.Series(w * (ss["lgrank"] <= 5)).groupby(ss["player_id"]).sum()})
+    cut = ss.groupby("season")["season_value"].transform(lambda v: v.nlargest(50).min())
+    out["good_seasons"] = (ss["season_value"] >= cut).groupby(ss["player_id"]).sum()
+    b = s.dropna(subset=["bpm_full", "mp_total"])
+    agg = b.assign(w=b["bpm_full"] * b["mp_total"]).groupby("player_id")[["w", "mp_total"]].sum()
+    out["career_bpm_shrunk"] = (agg["w"] - 2.0 * 5000) / (agg["mp_total"] + 5000)
+    return out
+
+
 def test_rejected_ideas(f):
     t = F.load_tables(engine)
     f = f.set_index("player_id")
+    f = f.join(contemporaries_and_analytics(t))
+    f[["top1_seasons", "top5_seasons", "good_seasons"]] = f[["top1_seasons", "top5_seasons", "good_seasons"]].fillna(0)
+    f["career_bpm_shrunk"] = f["career_bpm_shrunk"].fillna(-2.0)
     f["exp_title_equity"] = expected_title_equity(t).reindex(f.index).fillna(0)
     f["reb_dom"] = rebound_dominance(t).reindex(f.index).fillna(0)
     f = f.join(era_weighted_accolades(t)).fillna({"as_era": 0, "al_era": 0})
@@ -289,7 +318,13 @@ def test_rejected_ideas(f):
         "era-weighted All-Star/All-League": [c for c in G.FEATURES if c not in ("all_star", "all_league_score")]
                                              + ["as_era", "al_era"],
         "sqrt(career value)": swap("career_value", "sqrt_career_value"),
-        "- finals_mvp, - po_ws_excess (round 1 model)": [c for c in G.FEATURES if c not in ("finals_mvp", "po_ws_excess")],
+        "- finals_mvp, - po_ws_excess, - po_ws (round 1 model)": [c for c in G.FEATURES if c not in ("finals_mvp", "po_ws_excess", "po_ws")],
+        "- po_ws (round 2-4 model)": [c for c in G.FEATURES if c != "po_ws"],
+        "+ peak 5 seasons": G.FEATURES + ["peak5_value"],
+        "+ seasons as league's top-1 player": G.FEATURES + ["top1_seasons"],
+        "+ seasons as a top-5 player": G.FEATURES + ["top5_seasons"],
+        "+ seasons at a top-50 level": G.FEATURES + ["good_seasons"],
+        "+ career BPM (shrunk)": G.FEATURES + ["career_bpm_shrunk"],
     }
     watch = {"malonka01": "Malone", "waltobi01": "Walton", "rodmade01": "Rodman", "drumman01": "Drummond",
              "schaydo01": "Schayes", "jordami01": "Jordan"}
@@ -298,7 +333,8 @@ def test_rejected_ideas(f):
         m, pool, oof, w = greatness_oof(f, feats)
         _, _, _, mu, sdv = G.fit(f, feats)
         rank = pd.Series(((f[feats] - mu) / sdv).values @ w, index=f["player_id"]).rank(ascending=False)
-        rows.append({"variant": name, "spearman_oof": m["spearman_top100"], "overlap_top100": m["overlap_top100"],
+        rows.append({"variant": name, "spearman_oof": m["spearman_top100"], "overlap_top25": m["overlap_top25"],
+                     "overlap_top100": m["overlap_top100"],
                      **{v: int(rank[k]) for k, v in watch.items()}, "weight_of_new_feature": w[-1]})
     return pd.DataFrame(rows)
 

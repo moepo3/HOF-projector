@@ -2,6 +2,52 @@
 
 Each round lists what changed, why, and what it did to the scorecard. All metrics are out-of-fold unless noted. Rejected ideas are listed with their numbers, so nobody has to re-test them blind.
 
+## Round 5: a real averaged target, and SportsEdTV's model as a source of features (December 2026)
+
+### The target
+
+The ranking's target was a single reconstructed list (the mainstream outlets block automated requests). It is now the average of three lists (`scripts/build_consensus.py`, `data/reference/lists/`):
+
+- **Bill Simmons' pyramid** (2009-10, 96 players), from Basketball-Reference.
+- **SportsEdTV's Peak Supremacy Model** (2026).
+- **The round 1-4 reconstruction**, as the stand-in for ESPN / Bleacher Report / SLAM / The Athletic.
+
+Each list gets one vote; a player's position is his mean rank over the lists that could judge him, with a left-off player counted 15 places past the list's end. Simmons votes only on careers finished by 2012, and modern players are slotted into his order where the other lists put them.
+
+**How much the lists agree:** each matches the average of the other two at 0.777 (SportsEdTV), 0.816 (reconstruction) and 0.869 (Simmons). That's the realistic ceiling for any model.
+
+### SportsEdTV's categories, tested as features
+
+Their formula scores peak dominance (45%), all-around/analytics (25%), opportunity-adjusted titles (15%), longevity (10%) and cultural impact (5%) by editor judgment. Each measurable piece was built from the data and tested against the new target (12 paired fold splits where noted):
+
+| Their idea | Our measure | Result |
+|---|---|---|
+| Postseason dominance (part of "peak") | Total playoff win shares (`po_ws`) | **Adopted.** Spearman 0.848 to 0.859, better on 12 of 12 splits; top-25 and top-100 overlap unchanged. |
+| All-around / analytics profile | Career BPM, shrunk toward replacement for short careers | Rejected. +0.009 more Spearman, but top-25 overlap 0.90 to 0.87 on 12 of 12 splits. |
+| Peak dominance | Best 1/3/5 seasons of production | Rejected. Negative weight once MVP voting and All-NBA are in. |
+| Dominance relative to contemporaries | Seasons as his league's top-1 / top-5 / top-10 player by value | Rejected. Negative weights; MVP share already is this. |
+| Longevity of quality | Seasons at a top-50 level | Rejected. Negative weight, fit down. |
+| Opportunity-adjusted titles | Ring equity (already in) plus the expected-titles penalty | Penalty still rejected: weight now -0.29 (right direction), but +0.001 Spearman is noise. |
+| Cultural impact | none | Not measurable from this data. |
+
+### Also tested
+
+- **Playoff win shares in the HOF model:** better fit (10-split log loss 0.0309 to 0.0296) but a *negative* weight, docking role players on many deep runs. Rejected as an indefensible proxy.
+- **Era-weighted All-Stars** against the new target: Spearman 0.873 (better) but top-25 overlap 0.84 (worse). Still rejected.
+
+### Effect
+
+| | Round 4 (old target) | Round 5 (averaged target) |
+|---|---|---|
+| Spearman, out-of-fold | 0.922 (vs old target) | 0.865 |
+| Top 10 / 25 / 50 / 100 overlap | 10 / 23 / 44 / 83 | 9 / 23 / 46 / 88 |
+| NBA 75 in our top 100 | 89.5% | 88.2% |
+| Consensus-noise test, top 100 unchanged | 94% | 96% |
+
+The Spearman numbers aren't comparable across targets: the new one is three lists that disagree with each other. Against it, the round 4 model scores about 0.85. Players who moved: Walton 151st to 124th, Rodman 176th to 154th, Malone stays 13th, Harden up to 21st (consensus 40th), Finals MVP now worth 3.4 All-Star selections (was 1.7).
+
+The noise test's whole-list rank correlation was measured over ~5,000 players, most of them fringe players whose order is noise. It now uses the ~480-player ranked pool (0.98+ in every run). The career-value weight is the one that moves between refits, because playoff win shares carry much of the same information.
+
 ## Round 4b: a readable Hall of Fame score (December 2026)
 
 Added `hof_score`, `proj_hof_score` and `pts_*` columns: the HOF model's log-odds rescaled so an empty career is 0 and a coin flip is 100. Nothing about the model changed. The scale is linear in log-odds, so every accolade is worth fixed points for everyone and the points add up to the score (MVP 38.6, Finals MVP 23.3, All-Star game 12.1, title 7.6; full table in the README). For a finished career the score maps one-to-one to the probability.

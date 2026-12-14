@@ -7,6 +7,7 @@ python3 src/value.py         # one value scale for every season since 1947
 python3 src/features.py      # per-player career features
 python3 src/aging_curve.py   # descriptive aging curves (plots)
 python3 src/archetypes.py    # descriptive style archetypes
+python3 scripts/build_consensus.py > /dev/null   # average the published lists -> ranking target
 python3 src/greatness.py     # all-time ranking
 python3 src/classifier.py    # HOF probabilities (+ projections for actives)
 python3 src/backtest.py      # does the projection produce the right number of HOFers?

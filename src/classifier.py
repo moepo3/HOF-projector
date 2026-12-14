@@ -60,9 +60,12 @@ scored as a "no".  The backtest, which is the independent check, goes from
 that comparison (scripts/sensitivity.py, test_era_fixed_horizon).
 
 MVP vote share was removed after an ablation (it made the model worse once
-the other accolades were in).  Playoff statistics (po_ws, po_ws_excess) were
-tested and add nothing here: voters reward titles and Finals MVPs, which
-are already in, not playoff box scores.  See scripts/sensitivity.py.
+the other accolades were in).  Playoff statistics were
+tested and left out.  po_ws_excess adds nothing.  Total playoff win shares
+(po_ws) improves the fit (10-split log loss 0.0309 -> 0.0296) but with a
+negative weight: with titles and accolades fixed, more playoff production
+lowers the odds, i.e. it docks role players on many deep runs (Robert
+Horry 59% -> 38%).  A proxy with no defensible reading, so it stays out.  See scripts/sensitivity.py.
 
 Logistic regression was chosen over the original LR + random forest +
 gradient boosting soft-voting ensemble because, measured out-of-fold on the

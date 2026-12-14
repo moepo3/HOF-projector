@@ -15,10 +15,10 @@ Scored by `src/evaluate.py`. All Hall of Fame numbers are **out-of-fold**: each 
 
 | Question | Metric | Original | Round 1 | Now |
 |---|---|---|---|---|
-| Does the ranking look like expert consensus? | Spearman vs consensus top 100 (out-of-fold) | 0.742 | 0.909 | **0.922** |
-| | Top 10 / 25 / 50 / 100 overlap | 6 / 18 / 42 / 82 | 10 / 23 / 46 / 85 | **10 / 23 / 44 / 83** |
-| | NBA 75 team inside our top 100 | 86.8% | 90.8% | **89.5%** |
-| | Median absolute rank error | 15 | 6.5 | **6** |
+| Does the ranking look like expert consensus? | Spearman vs consensus top 100 (out-of-fold) | 0.742 | 0.909 | **0.865** (new target, see below) |
+| | Top 10 / 25 / 50 / 100 overlap | 6 / 18 / 42 / 82 | 10 / 23 / 46 / 85 | **9 / 23 / 46 / 88** |
+| | NBA 75 team inside our top 100 | 86.8% | 90.8% | **88.2%** |
+| | Median absolute rank error | 15 | 6.5 | **7.5** |
 | Does it recognise Hall of Famers? | Recall (NBA-merit inductees at P >= 50%) | 75.2% (in-sample) | 90.8% | **91.5%** |
 | | Precision | 97.2% (in-sample) | 92.1% | **91.5%** |
 | | Brier score | 0.024 | 0.0083 | **0.0079** |
@@ -89,27 +89,31 @@ ABA honours carry the same 0.8 discount as ABA production.
 
 ### 3. All-time ranking (`greatness.py`)
 
-`score = w . z(career_value, all_star, all_league_score, mvp_share, ring_equity, finals_mvp, po_ws_excess)`
+`score = w . z(career_value, all_star, all_league_score, mvp_share, ring_equity, finals_mvp, po_ws_excess, po_ws)`
 
 The weights are **learned from expert opinion**, not hand-set. It's a pairwise logistic regression (RankNet with a linear scorer) on the consensus top 100: every pair "A ranked above B" is one training example, and players off the list form a tied group below it. Pairs are weighted the way NDCG weights them, so getting #1 vs #5 right counts more than #81 vs #85, which is how people read these lists. Reported metrics are 5-fold out-of-fold.
 
 | Component | Weight per SD | Worth, in All-Star selections | Spearman without it |
 |---|---|---|---|
-| mvp_share | 2.11 | 1.0 share = 4.2 | 0.88 |
-| all_star | 1.93 | 1 selection = 1.0 | 0.92 |
-| career_value | 1.29 | 1 win = 0.06 (~17 wins = 1) | 0.88 |
-| ring_equity | 0.89 | 0.3 (best player on a champ) = 1.8 | 0.91 |
-| finals_mvp | 0.48 | 1 Finals MVP = 1.7 | 0.92 |
-| all_league_score | 0.41 | 1st team = 0.33 | 0.92 |
-| po_ws_excess | 0.29 | 1 win of playoff rise = 0.42 | 0.92 |
+| mvp_share | 1.78 | 1.0 share = 4.1 | 0.826 |
+| all_star | 1.64 | 1 selection = 1.0 | 0.866 |
+| po_ws | 0.85 | 1 playoff win share = 0.30 (~3.3 = 1) | 0.852 |
+| all_league_score | 0.83 | 1st team = 0.79 | 0.856 |
+| finals_mvp | 0.80 | 1 Finals MVP = 3.4 | 0.860 |
+| ring_equity | 0.76 | 0.3 (best player on a champ) = 1.9 | 0.858 |
+| career_value | 0.53 | ~36 wins = 1 | 0.867 |
+| po_ws_excess | 0.10 | 1 win of playoff rise = 0.17 | 0.866 |
 
-A title won as Finals MVP is worth about 3.5 All-Star selections in total (the Finals MVP itself plus the ring equity that comes with being the best player on a champion). One Finals MVP as a role player adds about 1.7, which is why Andre Iguodala moves from 195th to ~146th and not into the top 100.
+With the model at 0.865, "without it" values above 0.865 mean dropping that piece alone doesn't hurt. `career_value` and `po_ws_excess` sit there because playoff win shares now carry much of the same information (long careers mean long playoff careers). They're kept because each measures something the others don't (regular-season longevity for players whose teams rarely made deep runs; playing better or worse in the playoffs than in the regular season). In the consensus-noise test, `career_value`'s weight is the one that moves most between refits.
+
+A title won as Finals MVP is worth about 6.5 All-Star selections in total (the award, the ring equity of being the best player on a champion, and the playoff win shares of a title run). The published lists, Simmons and SportsEdTV especially, value titles and Finals MVPs more than the round 1-4 target did. Andre Iguodala is 130th, not top 100.
 
 **Tested and rejected** (numbers re-runnable in `scripts/sensitivity.py`, table `results/sensitivity_rejected_ideas.csv`):
 - **An "expected titles" penalty** for stars on good teams that didn't win (team strength x his share of the team). Once playoff performance is in, its weight goes to about zero and Malone doesn't move. The lists punish playing worse in the playoffs, not losing.
 - **Era-weighting All-Star / All-NBA selections by league size.** A 1960 All-Star was a top-27% rotation player, a 2020 one a top-7%. Weighting by that pushes Dolph Schayes down (32nd to 43rd) but lifts modern compilers and lowers the fit (0.922 to 0.913).
 - **Rebounding dominance** (rebounds relative to each season's league norm). It doesn't blow up the 1960s (Russell and Wilt are ~2.2x the median), but it lifts Rodman by also lifting Andre Drummond (311th to 155th) and Dwight Howard, and it lowers the fit.
-- **Peak seasons** (best 1/3/5 seasons of production). Given accolades, the fitted weight is zero or negative; All-NBA and MVP voting already are the peak measure.
+- **Peak seasons** (best 1/3/5 seasons of production), **seasons as the league's top-1 or top-5 player** and **seasons at a top-50 level** (SportsEdTV's peak, dominance-vs-contemporaries and longevity ideas). Given accolades, every one gets a negative weight. MVP voting and All-NBA already are the peak measure.
+- **Career BPM** (shrunk toward replacement for short careers; SportsEdTV's analytics idea). Adds 0.009 of Spearman but costs 3 places of top-25 overlap, consistently across 12 splits, and the model is built to get the top right.
 - **Diminishing returns on career value** (square root, log). Lowers the fit.
 
 Active players are ranked on their career so far.
@@ -156,7 +160,7 @@ For example, Derrick Rose: 38.6 (MVP) + 36.2 (3 All-Star games) + 15.1 (career v
 - **`mvp_any`:** all 33 MVP winners whose careers are decided are in the Hall. A yes/no flag captures "one MVP is a ticket in"; vote share doesn't. Honest note: on the out-of-fold metrics it's a wash (without it, recall is 0.930 instead of 0.908, Brier the same). It's kept because the 33-for-33 record is the strongest regularity in the data and the flag is what lets the model see it (Bill Walton 68% to 99%).
 - **`all_def_score`:** the best Brier of any variant, and the one feature that sees Dennis Rodman (61% to 93%) while lowering Robert Horry (56% to under 40%) and Shawn Marion.
 - **Finals MVP** is neutral on the metrics in this model (dropping it changes nothing at three decimals). It's kept for consistency with the ranking and because a Finals MVP is, on its face, a Hall-level honour.
-- **Playoff box scores** add nothing here. Voters reward titles, Finals MVPs and All-Defensive teams, which are already in.
+- **Playoff box scores** don't belong here. Total playoff win shares does improve the fit (log loss 0.0309 to 0.0296 over 10 splits), but with a *negative* weight: with titles and accolades fixed, more playoff production lowers the odds. It's docking role players on many deep runs (Horry 59% to 38%), a proxy effect with no defensible story, so it's left out.
 
 ### 5. Projecting active careers (`projection.py`)
 
@@ -173,16 +177,23 @@ Monte Carlo noise is negligible: five seeds give 39.4-39.7 expected HOFers.
 
 ## Benchmarks and their limits
 
-- **Consensus top 100** (`data/reference/consensus_top100.csv`). The outlets that publish these lists block automated requests from the environment this was built in, so the file is a reconstruction anchored to what could be verified: Bleacher Report's 2025 top 20 and the NBA 75 roster, with ranks 21-100 at their typical placement across the major lists. A sensitivity test perturbs every consensus rank (SD 8 ranks) 20 times: on average 94% of our top 100 is unchanged. To use a strict average of downloaded lists, replace the CSV with the same two columns.
+- **Consensus top 100** (`data/reference/consensus_top100.csv`), built by `scripts/build_consensus.py` from three lists in `data/reference/lists/`, one equal vote each:
+  - **Bill Simmons' pyramid** (*The Book of Basketball*, 2009-10, 96 players), from Basketball-Reference.
+  - **SportsEdTV's "Peak Supremacy Model"** (2026), a formula over editor-scored categories (peak 45%, all-around 25%, opportunity-adjusted titles 15%, longevity 10%, cultural impact 5%).
+  - **A reconstruction of the mainstream 2020s lists** (ESPN, Bleacher Report 2025, SLAM, The Athletic), whose sites block automated requests. It's anchored to Bleacher Report 2025's top 20 and the NBA 75 roster.
+
+  A player's position is his average rank across the lists that could judge him. A player a list leaves off counts as 15 places past its end. Simmons wrote in 2010, so he only votes on careers finished by 2012. Modern players are slotted into his list where the other two put them, so his 40th becomes roughly today's 50th.
+- **How hard the target is to hit.** The lists disagree with each other. Each one matches the average of the other two at only 0.78 (SportsEdTV) to 0.87 (Simmons). The model's 0.865 is about as close to the average as a typical expert list gets. The round 1-4 number (0.922) was higher only because the target was a single smoother list.
+- **Noise test.** Every consensus rank perturbed (SD 8 ranks) 20 times: on average 96% of our top 100 is unchanged.
 - **HOF inductees, finals, Finals MVPs, ABA Playoffs MVPs, playoff stats, 2025-26 awards:** Basketball-Reference, December 2026.
 
 ## Known blind spots
 
-- **LeBron vs Jordan.** LeBron is #1, but Jordan is far closer to him (45.6 vs 39.3) than to Kareem at #3 (33.2). LeBron's edge is 22 All-Star games and the largest playoff resume ever. Jordan's per-season dominance (scoring titles, the perfect Finals record) is only partly visible through MVP share and Finals MVPs.
+- **LeBron vs Jordan.** LeBron is #1 (46.5), Jordan #2 (40.7), Kareem #3 (32.3). The consensus has Jordan first. LeBron's edge is 22 All-Star games and the largest playoff resume ever. Jordan's per-season dominance (scoring titles, the perfect Finals record) is only partly visible through MVP share and Finals MVPs.
 - **Karl Malone** (13th vs a consensus 24th) is the biggest playoff underperformer in the data, but the lists hold that against him harder than any measurable feature does.
-- **Narrative and peak-only careers:** Bill Walton (151st in the ranking, though 99% for the Hall), Pete Maravich, Earl Monroe, Bernard King.
-- **Defense in the ranking:** Rodman (176th). All-Defensive teams and DPOY voting lower the ranking fit, so they're in the HOF model only.
-- **The 1950s and ABA** still sit high in the ranking (Schayes 32nd vs 77th, plus Mel Daniels, Connie Hawkins and others who aren't on the consensus list).
+- **Narrative and peak-only careers:** Bill Walton (124th vs a consensus 39th, though 98% for the Hall), Pete Maravich, Earl Monroe, Bernard King.
+- **Defense in the ranking:** Rodman (154th vs a consensus 67th). All-Defensive teams and DPOY voting lower the ranking fit, so they're in the HOF model only.
+- **The 1950s and ABA** still sit high in the ranking (Schayes 34th vs 76th, plus Mel Daniels, Connie Hawkins and others who aren't on the consensus list).
 - **Derrick Rose** comes out at 51%: the 33-for-33 MVP record against the thinnest résumé of any MVP. A coin flip is the honest number. With the era term he was 16%, but only because the term marked down every modern player.
 - **Borderline modern players moved up** once the era penalty went: Klay Thompson 92%, Jaylen Brown 92%, Kevin Love 80%, Andre Iguodala 78%, Al Horford 79%. Those are the model's honest reading of how earlier eras' voters treated the same résumés. If today's voters turn out to be stricter, these are the numbers that will be too high.
 - **Early-era inductees with thin résumés** (Calvin Murphy, Dick Barnett, K.C. Jones and others) are misses on purpose: the model scores careers, and a few inductions from the 1950s-60s were more lenient than the numbers support (those decades run 1-2 inductees above the model).

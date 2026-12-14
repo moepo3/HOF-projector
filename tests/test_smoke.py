@@ -10,6 +10,9 @@ Two kinds of test:
     pytest
 """
 
+import sys
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -206,3 +209,13 @@ def test_hof_score_scale():
     p = m.predict_proba(X[classifier.FEATURES])[:, 1]
     implied = 1 / (1 + np.exp(-unit * (pts["hof_score"].values / 100 - 1)))
     assert np.allclose(p, implied)
+
+
+def test_simmons_rebase_slots_modern_players_in():
+    """Simmons' 2010 order is kept; modern players take the slots the other lists give them."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    import build_consensus as B
+    sims = pd.DataFrame({"rank": [1, 2, 3], "player_id": ["a", "b", "c"]})
+    modern = pd.Series({"m1": 2.0, "m2": 2.0})          # two moderns both around #2
+    r, length = B.rebase_simmons(sims, modern, ["a", "b", "c"])
+    assert r.to_dict() == {"a": 1, "b": 4, "c": 5} and length == 5
